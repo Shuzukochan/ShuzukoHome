@@ -1,0 +1,200 @@
+package shuzuko.home.ui.screens.main
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import shuzuko.home.ShuzukoApplication
+import shuzuko.home.domain.model.AppThemeMode
+import shuzuko.home.ui.screens.home.HomeScreen
+import shuzuko.home.ui.screens.settings.SettingsScreen
+import shuzuko.home.ui.theme.ElectricBlue
+
+enum class MainTab(val title: String, val icon: ImageVector) {
+    HOME("Trang chủ", Icons.Rounded.Home),
+    SETTINGS("Cài đặt", Icons.Rounded.Settings)
+}
+
+@Composable
+fun MainScreen(
+    onLogout: () -> Unit
+) {
+    val authRepo = ShuzukoApplication.instance.authRepository
+    val prefs = ShuzukoApplication.instance.preferencesManager
+    val scope = rememberCoroutineScope()
+
+    val user by authRepo.getCurrentUser().collectAsState(initial = null)
+    val haConfig by authRepo.getSavedHaConfig().collectAsState(initial = null)
+    val themeMode by prefs.themeModeFlow.collectAsState()
+
+    var selectedTab by remember { mutableStateOf(MainTab.HOME) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        // Tab Content with smooth crossfade
+        AnimatedContent(
+            targetState = selectedTab,
+            transitionSpec = {
+                fadeIn(animationSpec = tween(220)) togetherWith fadeOut(animationSpec = tween(180))
+            },
+            label = "tab_crossfade",
+            modifier = Modifier.fillMaxSize()
+        ) { tab ->
+            when (tab) {
+                MainTab.HOME -> {
+                    HomeScreen(
+                        onNavigateToSettings = { selectedTab = MainTab.SETTINGS }
+                    )
+                }
+                MainTab.SETTINGS -> {
+                    SettingsScreen(
+                        user = user,
+                        haConfig = haConfig,
+                        currentThemeMode = themeMode,
+                        onThemeModeChange = { newMode ->
+                            prefs.saveThemeMode(newMode)
+                        },
+                        onLogout = {
+                            onLogout()
+                            scope.launch {
+                                authRepo.signOut()
+                            }
+                        }
+                    )
+                }
+            }
+        }
+
+        // Floating Bottom Navigation Dock
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 12.dp)
+        ) {
+            FloatingBottomNav(
+                currentTab = selectedTab,
+                onTabSelected = { selectedTab = it }
+            )
+        }
+    }
+}
+
+@Composable
+private fun FloatingBottomNav(
+    currentTab: MainTab,
+    onTabSelected: (MainTab) -> Unit
+) {
+    val navBg = MaterialTheme.colorScheme.surface
+    val borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+    val textPrimary = MaterialTheme.colorScheme.onSurface
+    val textMuted = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(
+                elevation = 16.dp,
+                shape = RoundedCornerShape(26.dp),
+                spotColor = Color.Black.copy(alpha = 0.25f),
+                ambientColor = Color.Black.copy(alpha = 0.15f)
+            )
+            .clip(RoundedCornerShape(26.dp))
+            .background(navBg)
+            .border(1.dp, borderColor, RoundedCornerShape(26.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            MainTab.values().forEach { tab ->
+                val isSelected = tab == currentTab
+                val animatedIconColor by animateColorAsState(
+                    targetValue = if (isSelected) ElectricBlue else textMuted,
+                    label = "icon_color"
+                )
+                val animatedBgColor by animateColorAsState(
+                    targetValue = if (isSelected) ElectricBlue.copy(alpha = 0.12f) else Color.Transparent,
+                    label = "pill_bg"
+                )
+
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(animatedBgColor)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onTabSelected(tab) }
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = tab.icon,
+                        contentDescription = tab.title,
+                        tint = animatedIconColor,
+                        modifier = Modifier.size(22.dp)
+                    )
+
+                    if (isSelected) {
+                        Text(
+                            text = tab.title,
+                            color = ElectricBlue,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(start = 8.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

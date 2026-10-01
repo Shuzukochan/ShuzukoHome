@@ -1,0 +1,246 @@
+package shuzuko.home.data.repository
+
+import android.app.Activity
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseException
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.PhoneAuthCredential
+import com.google.firebase.auth.PhoneAuthOptions
+import com.google.firebase.auth.PhoneAuthProvider
+import com.google.firebase.auth.userProfileChangeRequest
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
+import shuzuko.home.data.local.PreferencesManager
+import shuzuko.home.domain.model.HomeAssistantConfig
+import shuzuko.home.domain.model.OtpSendResult
+import shuzuko.home.domain.model.User
+import shuzuko.home.domain.repository.AuthRepository
+import java.util.concurrent.TimeUnit
+
+class AuthRepositoryImpl(
+    private val preferencesManager: PreferencesManager,
+    private val firebaseAuth: FirebaseAuth = FirebaseAuth.getInstance(),
+    private val firestore: FirebaseFirestore = try {
+        FirebaseFirestore.getInstance(FirebaseApp.getInstance(), "shuzukodatabase")
+    } catch (_: Exception) {
+        FirebaseFirestore.getInstance()
+    }
+) : AuthRepository {
+
+    override fun getCurrentUser(): Flow<User?> = preferencesManager.currentUserFlow
+
+    override fun getSavedHaConfig(): Flow<HomeAssistantConfig?> = preferencesManager.haConfigFlow
+
+    init {
+        // Tự động đồng bộ người dùng hiện tại lên Cloud Firestore nếu đã đăng nhập và có tên
+        val currentUser = preferencesManager.currentUserFlow.value
+        val fbUser = firebaseAuth.currentUser
+        val name = fbUser?.displayName ?: currentUser?.displayName
+        val uid = fbUser?.uid ?: currentUser?.uid
+        val phone = fbUser?.phoneNumber ?: currentUser?.phoneNumber ?: ""
+        if (!uid.isNullOrBlank() && !name.isNullOrBlank()) {
+            syncUserToFirestore(uid, phone, name)
+        }
+    }
+
+    private fun normalizePhoneNumber(raw: String): String {
+        val digits = raw.trim().replace(" ", "").replace("-", "")
+        return when {
+            digits.startsWith("+") -> digits
+            digits.startsWith("84") -> "+$digits"
+            digits.startsWith("0") -> "+84" + digits.substring(1)
+            else -> "+84$digits"
+        }
+    }
+
+    override suspend fun sendPhoneOtp(
+        phoneNumber: String,
+        activity: Activity
+    ): Flow<OtpSendResult> = callbackFlow {
+        val formattedPhone = normalizePhoneNumber(phoneNumber)
+
+        val callbacks = object : PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
+            override fun onVerificationCompleted(credential: PhoneAuthCredential) {
+                // Tự động nhận diện SMS / instant verification trên thiết bị Android
+                val smsCode = credential.smsCode
+                if (smsCode != null) {
+                    trySend(OtpSendResult.CodeSent(smsCode))
+                }
+            }
+
+            override fun onVerificationFailed(e: FirebaseException) {
+                trySend(OtpSendResult.Error(e.localizedMessage ?: "Gửi mã OTP qua Firebase thất bại"))
+            }
+
+            override fun onCodeSent(
+                verificationId: String,
+                token: PhoneAuthProvider.ForceResendingToken
+            ) {
+                trySend(OtpSendResult.CodeSent(verificationId))
+            }
+        }
+
+        try {
+            val options = PhoneAuthOptions.newBuilder(firebaseAuth)
+                .setPhoneNumber(formattedPhone)
+                .setTimeout(60L, TimeUnit.SECONDS)
+                .setActivity(activity)
+                .setCallbacks(callbacks)
+                .build()
+
+            PhoneAuthProvider.verifyPhoneNumber(options)
+        } catch (e: Exception) {
+            trySend(OtpSendResult.Error(e.localizedMessage ?: "Không thể khởi tạo gửi SMS qua Firebase"))
+        }
+
+        awaitClose {}
+    }
+
+    override suspend fun verifyOtp(verificationId: String, otpCode: String): Result<User> {
+        val cleanCode = otpCode.trim()
+        if (cleanCode.length != 6) {
+            return Result.failure(IllegalArgumentException("Mã OTP phải gồm 6 chữ số"))
+        }
+        if (verificationId.isBlank()) {
+            return Result.failure(IllegalArgumentException("Phiên xác thực không tồn tại. Vui lòng bấm gửi lại mã OTP"))
+        }
+
+        return try {
+            val credential = PhoneAuthProvider.getCredential(verificationId, cleanCode)
+            val authResult = firebaseAuth.signInWithCredential(credential).await()
+            val fbUser = authResult.user
+                ?: return Result.failure(IllegalStateException("Đăng nhập Firebase thất bại"))
+
+            // Kiểm tra xem tài khoản đã từng lưu tên trên Firestore chưa
+            var existingName = fbUser.displayName ?: ""
+            try {
+                withTimeoutOrNull(2000L) {
+                    val doc = firestore.collection("users").document(fbUser.uid).get().await()
+                    if (doc.exists()) {
+                        val dbName = doc.getString("displayName")
+                        if (!dbName.isNullOrBlank()) {
+                            existingName = dbName
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+
+            // Đồng bộ sang Cloud Firestore nếu đã có tên
+            if (!existingName.isNullOrBlank()) {
+                syncUserToFirestore(fbUser.uid, fbUser.phoneNumber ?: "", existingName)
+            }
+
+            val user = User(
+                uid = fbUser.uid,
+                phoneNumber = fbUser.phoneNumber ?: "",
+                displayName = existingName,
+                isHomeAssistantConnected = preferencesManager.haConfigFlow.value?.isConnected == true,
+                haBaseUrl = preferencesManager.haConfigFlow.value?.serverUrl ?: ""
+            )
+            preferencesManager.saveUser(user)
+            Result.success(user)
+        } catch (e: FirebaseAuthInvalidCredentialsException) {
+            Result.failure(IllegalArgumentException("Mã OTP không chính xác hoặc đã hết hạn"))
+        } catch (e: Exception) {
+            Result.failure(IllegalArgumentException(e.localizedMessage ?: "Xác thực mã OTP thất bại"))
+        }
+    }
+
+    override suspend fun updateUserName(name: String): Result<User> {
+        val cleanName = name.trim()
+        if (cleanName.isBlank()) {
+            return Result.failure(IllegalArgumentException("Vui lòng nhập tên của bạn"))
+        }
+
+        val fbUser = firebaseAuth.currentUser
+        val uid = fbUser?.uid ?: preferencesManager.currentUserFlow.value?.uid ?: ("user_" + System.currentTimeMillis())
+        val phone = fbUser?.phoneNumber ?: preferencesManager.currentUserFlow.value?.phoneNumber ?: ""
+
+        // 1. Cập nhật Firebase Auth Profile (lưu trên máy chủ Firebase Authentication)
+        if (fbUser != null) {
+            try {
+                withTimeoutOrNull(2000L) {
+                    fbUser.updateProfile(userProfileChangeRequest {
+                        displayName = cleanName
+                    }).await()
+                }
+                android.util.Log.d("AuthRepository", "Updated Firebase Auth profile: $cleanName")
+            } catch (e: Exception) {
+                android.util.Log.e("AuthRepository", "Failed to update Firebase Auth profile: ${e.message}")
+            }
+        }
+
+        // 2. Lưu vào Firebase Firestore Database (đồng bộ ngầm lên cloud, không treo UI)
+        syncUserToFirestore(uid, phone, cleanName)
+
+        // 3. Cập nhật bộ nhớ cục bộ để vào màn hình chính ngay
+        val updatedUser = User(
+            uid = uid,
+            phoneNumber = phone,
+            displayName = cleanName,
+            isHomeAssistantConnected = preferencesManager.haConfigFlow.value?.isConnected == true,
+            haBaseUrl = preferencesManager.haConfigFlow.value?.serverUrl ?: ""
+        )
+        preferencesManager.saveUser(updatedUser)
+
+        return Result.success(updatedUser)
+    }
+
+    private fun syncUserToFirestore(uid: String, phone: String, displayName: String) {
+        try {
+            val userData = hashMapOf(
+                "uid" to uid,
+                "displayName" to displayName,
+                "phoneNumber" to phone,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            firestore.collection("users").document(uid)
+                .set(userData, SetOptions.merge())
+                .addOnSuccessListener {
+                    android.util.Log.d("AuthRepository", "Firestore document saved successfully for user: $uid")
+                }
+                .addOnFailureListener { e ->
+                    android.util.Log.e("AuthRepository", "Firestore write failed: ${e.message}", e)
+                }
+        } catch (e: Exception) {
+            android.util.Log.e("AuthRepository", "Error initiating Firestore write: ${e.message}")
+        }
+    }
+
+    override suspend fun connectHomeAssistant(
+        serverUrl: String,
+        accessToken: String
+    ): Result<HomeAssistantConfig> {
+        val cleanUrl = serverUrl.trim().trimEnd('/')
+        if (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://")) {
+            return Result.failure(IllegalArgumentException("URL phải bắt đầu bằng http:// hoặc https://"))
+        }
+        if (accessToken.isBlank() || accessToken.length < 15) {
+            return Result.failure(IllegalArgumentException("Token Home Assistant không hợp lệ"))
+        }
+
+        val config = HomeAssistantConfig(
+            serverUrl = cleanUrl,
+            accessToken = accessToken.trim(),
+            isConnected = true,
+            serverVersion = "Core 2026.3.2"
+        )
+        preferencesManager.saveHaConfig(config)
+        return Result.success(config)
+    }
+
+    override suspend fun signOut() {
+        try {
+            firebaseAuth.signOut()
+        } catch (_: Exception) {}
+        preferencesManager.clearUser()
+        preferencesManager.clearHaConfig()
+    }
+}
