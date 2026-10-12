@@ -59,10 +59,10 @@ class HomeAssistantRepositoryImpl(
     override val dailyEnergyHistoryFlow: StateFlow<List<DailyEnergyRecord>> = _dailyEnergyHistoryFlow.asStateFlow()
 
     private val defaultLights = listOf(
-        SmartLight("light.living_room", "Đèn Trần Chính", "Phòng Khách", true, 0.85f),
-        SmartLight("light.kitchen", "Đèn Đảo Bếp", "Nhà Bếp", true, 0.60f),
-        SmartLight("light.bedroom", "Đèn Ngủ Ambient", "Phòng Ngủ", false, 0.40f),
-        SmartLight("light.balcony", "Đèn Trang Trí", "Ban Công", false, 0.20f)
+        SmartLight("light.living_room_miot", "Đèn Trần Chính", "Phòng Khách", true, 0.85f, isMiot = true, isLocalLan = true),
+        SmartLight("light.kitchen_miot", "Đèn Đảo Bếp", "Nhà Bếp", true, 0.60f, isMiot = true, isLocalLan = true),
+        SmartLight("light.bedroom_miot", "Đèn Ngủ Ambient", "Phòng Ngủ", false, 0.40f, isMiot = true, isLocalLan = true),
+        SmartLight("light.balcony_miot", "Đèn Ban Công", "Ban Công", false, 0.20f, isMiot = true, isLocalLan = true)
     )
     private val _lightsFlow = MutableStateFlow<List<SmartLight>>(defaultLights)
     override val lightsFlow: StateFlow<List<SmartLight>> = _lightsFlow.asStateFlow()
@@ -611,7 +611,8 @@ class HomeAssistantRepositoryImpl(
                 }
                 val body = response.body?.string().orEmpty()
                 val jsonArray = JSONArray(body)
-                val haLights = mutableListOf<SmartLight>()
+                val miotLights = mutableListOf<SmartLight>()
+                val otherNonCloudLights = mutableListOf<SmartLight>()
 
                 for (i in 0 until jsonArray.length()) {
                     val obj = jsonArray.optJSONObject(i) ?: continue
@@ -620,42 +621,97 @@ class HomeAssistantRepositoryImpl(
                     val attrs = obj.optJSONObject("attributes") ?: JSONObject()
                     val friendlyName = attrs.optString("friendly_name", entityId)
                     val fnLower = friendlyName.lowercase()
+                    val platform = attrs.optString("platform", "").lowercase()
+                    val integration = attrs.optString("integration", "").lowercase()
+                    val model = attrs.optString("model", "").lowercase()
+                    val miotType = attrs.optString("miot_type", "")
+                    val stateUpdater = attrs.optString("state_updater", "").lowercase()
+                    val lanIp = attrs.optString("lan_ip", "")
 
+                    // 1. Loại bỏ triệt để các thực thể từ Xiaomi Home Cloud (phản hồi chậm qua server đám mây)
+                    val isXiaomiHomeCloud = entityIdLower.contains("xiaomi_home") ||
+                            entityIdLower.contains("xhome") ||
+                            platform.contains("xiaomi_home") ||
+                            integration.contains("xiaomi_home")
+
+                    if (isXiaomiHomeCloud) {
+                        continue
+                    }
+
+                    // 2. Kiểm tra xem có phải là đèn hoặc công tắc đèn không
                     val isLightDomain = entityIdLower.startsWith("light.")
                     val isLightSwitch = entityIdLower.startsWith("switch.") && (
                         fnLower.contains("đèn") || fnLower.contains("den") || fnLower.contains("light") ||
-                        entityIdLower.contains("den") || entityIdLower.contains("light")
+                        entityIdLower.contains("den") || entityIdLower.contains("light") ||
+                        model.contains("light") || model.contains("lamp") || model.contains("mono")
                     )
 
-                    if (isLightDomain || isLightSwitch) {
-                        val stateStr = obj.optString("state", "").lowercase()
-                        val isOn = stateStr == "on"
-                        val brightnessRaw = attrs.optInt("brightness", -1)
-                        val supportsBrightness = isLightDomain && (
-                            brightnessRaw >= 0 || (attrs.optJSONArray("supported_color_modes")?.length() ?: 0) > 1
-                        )
-                        val brightness = if (brightnessRaw > 0) (brightnessRaw / 255.0f).coerceIn(0.01f, 1.0f) else 1.0f
-                        val room = detectRoom(friendlyName, entityId)
+                    if (!isLightDomain && !isLightSwitch) {
+                        continue
+                    }
 
-                        haLights.add(
-                            SmartLight(
-                                id = entityId,
-                                name = if (friendlyName.isNotBlank()) friendlyName else entityId,
-                                room = room,
-                                isOn = isOn,
-                                brightness = brightness,
-                                supportsBrightness = supportsBrightness
-                            )
-                        )
+                    // 3. Nhận diện các thuộc tính đặc trưng của Xiaomi MIoT (hass-xiaomi-miot / Local LAN)
+                    val isXiaomiMiot = miotType.isNotBlank() ||
+                            attrs.has("miot_type") ||
+                            stateUpdater.isNotBlank() ||
+                            lanIp.isNotBlank() ||
+                            attrs.has("miot_local") ||
+                            attrs.has("miot_action") ||
+                            attrs.has("miot_schema") ||
+                            attrs.has("miot_token") ||
+                            entityIdLower.contains("miot") ||
+                            entityIdLower.contains("xiaomi_miot") ||
+                            platform.contains("miot") ||
+                            integration.contains("miot") ||
+                            model.startsWith("yeelink.") ||
+                            model.startsWith("cuco.") ||
+                            model.startsWith("philips.") ||
+                            model.startsWith("opple.") ||
+                            model.startsWith("leshi.") ||
+                            model.startsWith("linp.") ||
+                            model.startsWith("ptx.")
+
+                    val isLocalLan = stateUpdater == "lan" ||
+                            attrs.optBoolean("miot_local", false) ||
+                            (lanIp.isNotBlank() && stateUpdater != "cloud")
+
+                    val stateStr = obj.optString("state", "").lowercase()
+                    val isOn = stateStr == "on"
+                    val brightnessRaw = attrs.optInt("brightness", -1)
+                    val supportsBrightness = isLightDomain && (
+                        brightnessRaw >= 0 || (attrs.optJSONArray("supported_color_modes")?.length() ?: 0) > 1
+                    )
+                    val brightness = if (brightnessRaw > 0) (brightnessRaw / 255.0f).coerceIn(0.01f, 1.0f) else 1.0f
+                    val room = detectRoom(friendlyName, entityId)
+
+                    val lightItem = SmartLight(
+                        id = entityId,
+                        name = if (friendlyName.isNotBlank()) friendlyName else entityId,
+                        room = room,
+                        isOn = isOn,
+                        brightness = brightness,
+                        supportsBrightness = supportsBrightness,
+                        isMiot = isXiaomiMiot,
+                        isLocalLan = isLocalLan,
+                        miotModel = if (model.isNotBlank()) model else null
+                    )
+
+                    if (isXiaomiMiot) {
+                        miotLights.add(lightItem)
+                    } else {
+                        otherNonCloudLights.add(lightItem)
                     }
                 }
 
-                if (haLights.isNotEmpty()) {
-                    _lightsFlow.value = haLights
-                    Result.success(haLights)
-                } else {
-                    Result.success(_lightsFlow.value)
+                // Nếu phát hiện thiết bị Xiaomi MIoT, ưu tiên tuyệt đối và chỉ dùng Xiaomi MIoT (tức thì 0 delay)
+                val finalLights = when {
+                    miotLights.isNotEmpty() -> miotLights
+                    otherNonCloudLights.isNotEmpty() -> otherNonCloudLights
+                    else -> _lightsFlow.value
                 }
+
+                _lightsFlow.value = finalLights
+                Result.success(finalLights)
             }
         } catch (e: Exception) {
             Result.success(_lightsFlow.value)
@@ -1288,39 +1344,29 @@ class HomeAssistantRepositoryImpl(
             }
         }
 
-        // 4. Quản lý cập nhật thời gian thực cho Đèn (Light & Light Switches)
-        val isLightEntity = entityId.startsWith("light.") || (entityId.startsWith("switch.") && (
-            fnLower.contains("đèn") || fnLower.contains("den") || fnLower.contains("light") ||
-            entityId.contains("den") || entityId.contains("light")
-        ))
-        val isKnownLight = _lightsFlow.value.any { it.id == entityId }
-        if (isLightEntity || isKnownLight) {
-            val isOn = stateStr.equals("on", true)
-            val rawBrightness = attrs.optInt("brightness", -1)
-            val brightnessVal = if (rawBrightness > 0) (rawBrightness / 255.0f).coerceIn(0.01f, 1.0f) else null
+        // 4. Quản lý cập nhật thời gian thực cho Đèn (Chỉ cập nhật cho các thực thể đã xác thực)
+        val isXiaomiHomeCloud = entityId.lowercase().contains("xiaomi_home") ||
+                entityId.lowercase().contains("xhome") ||
+                attrs.optString("platform").contains("xiaomi_home", true) ||
+                attrs.optString("integration").contains("xiaomi_home", true)
 
-            val currentLights = _lightsFlow.value.toMutableList()
-            val existingIdx = currentLights.indexOfFirst { it.id == entityId }
-            if (existingIdx >= 0) {
-                val currentItem = currentLights[existingIdx]
-                currentLights[existingIdx] = currentItem.copy(
-                    isOn = isOn,
-                    brightness = brightnessVal ?: currentItem.brightness
-                )
-                _lightsFlow.value = currentLights
-            } else if (entityId.startsWith("light.")) {
-                val room = detectRoom(friendlyName, entityId)
-                currentLights.add(
-                    SmartLight(
-                        id = entityId,
-                        name = if (friendlyName.isNotBlank()) friendlyName else entityId,
-                        room = room,
+        if (!isXiaomiHomeCloud) {
+            val isKnownLight = _lightsFlow.value.any { it.id == entityId }
+            if (isKnownLight) {
+                val isOn = stateStr.equals("on", true)
+                val rawBrightness = attrs.optInt("brightness", -1)
+                val brightnessVal = if (rawBrightness > 0) (rawBrightness / 255.0f).coerceIn(0.01f, 1.0f) else null
+
+                val currentLights = _lightsFlow.value.toMutableList()
+                val existingIdx = currentLights.indexOfFirst { it.id == entityId }
+                if (existingIdx >= 0) {
+                    val currentItem = currentLights[existingIdx]
+                    currentLights[existingIdx] = currentItem.copy(
                         isOn = isOn,
-                        brightness = brightnessVal ?: 1.0f,
-                        supportsBrightness = rawBrightness >= 0 || (attrs.optJSONArray("supported_color_modes")?.length() ?: 0) > 1
+                        brightness = brightnessVal ?: currentItem.brightness
                     )
-                )
-                _lightsFlow.value = currentLights
+                    _lightsFlow.value = currentLights
+                }
             }
         }
 

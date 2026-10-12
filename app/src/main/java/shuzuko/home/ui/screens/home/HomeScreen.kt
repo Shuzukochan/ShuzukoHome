@@ -189,7 +189,7 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Thiết Bị (${lights.count { it.isOn }}/${lights.size})",
+                        text = "Đèn Thông Minh (${lights.count { it.isOn }}/${lights.size})",
                         color = MaterialTheme.colorScheme.onBackground,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
@@ -1015,13 +1015,35 @@ private fun LightControlCard(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = light.room,
-                color = textSecondary,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = light.room,
+                    color = textSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+
+                if (light.isMiot) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = CyanAccent.copy(alpha = 0.14f)
+                    ) {
+                        Text(
+                            text = if (light.isLocalLan) "⚡ MIoT LAN" else "⚡ MIoT",
+                            color = CyanNeon,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(10.dp))
 

@@ -112,17 +112,37 @@ fun LightDetailDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = cardColor.copy(alpha = 0.6f)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = light.room,
-                            color = textSecondary,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = cardColor.copy(alpha = 0.6f)
+                        ) {
+                            Text(
+                                text = light.room,
+                                color = textSecondary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+
+                        if (light.isMiot) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = CyanAccent.copy(alpha = 0.15f)
+                            ) {
+                                Text(
+                                    text = if (light.isLocalLan) "⚡ MIoT LAN (Tức thì)" else "⚡ Xiaomi MIoT",
+                                    color = CyanNeon,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
                     }
 
                     IconButton(

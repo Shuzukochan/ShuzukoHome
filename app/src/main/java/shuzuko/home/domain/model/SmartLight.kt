@@ -7,6 +7,9 @@ data class SmartLight(
     val isOn: Boolean,
     val brightness: Float = 1.0f,
     val supportsBrightness: Boolean = true,
+    val isMiot: Boolean = false,
+    val isLocalLan: Boolean = false,
+    val miotModel: String? = null,
     val colorTemp: Int? = null,
     val rgbColor: List<Int>? = null
 )
