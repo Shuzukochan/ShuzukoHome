@@ -574,55 +574,18 @@ class HomeAssistantRepositoryImpl(
         }
     }
 
+    companion object {
+        const val RENTAL_ELECTRIC_PRICE_PER_KWH = 3800.0 // Giá điện phòng trọ: cố định 3.800 đ/kWh
+    }
+
     private fun calculateEstimatedElectricCost(kwh: Double): Long {
         if (kwh <= 0.0) return 0L
-        var remaining = kwh
-        var cost = 0.0
-
-        val b1 = minOf(remaining, 50.0)
-        cost += b1 * 1893.0
-        remaining -= b1
-
-        if (remaining > 0) {
-            val b2 = minOf(remaining, 50.0)
-            cost += b2 * 1956.0
-            remaining -= b2
-        }
-
-        if (remaining > 0) {
-            val b3 = minOf(remaining, 100.0)
-            cost += b3 * 2271.0
-            remaining -= b3
-        }
-
-        if (remaining > 0) {
-            val b4 = minOf(remaining, 100.0)
-            cost += b4 * 2860.0
-            remaining -= b4
-        }
-
-        if (remaining > 0) {
-            val b5 = minOf(remaining, 100.0)
-            cost += b5 * 3197.0
-            remaining -= b5
-        }
-
-        if (remaining > 0) {
-            cost += remaining * 3302.0
-        }
-
-        val totalWithVat = cost * 1.08
-        return totalWithVat.toLong()
+        return (kwh * RENTAL_ELECTRIC_PRICE_PER_KWH).toLong()
     }
 
     private fun calculateDailyCost(todayKwh: Double, monthKwh: Double, monthCost: Long): Long {
         if (todayKwh <= 0.0) return 0L
-        return if (monthKwh > 0.0 && monthCost > 0L) {
-            val avgPrice = monthCost.toDouble() / monthKwh
-            (todayKwh * avgPrice).toLong()
-        } else {
-            calculateEstimatedElectricCost(todayKwh)
-        }
+        return (todayKwh * RENTAL_ELECTRIC_PRICE_PER_KWH).toLong()
     }
 
     override suspend fun fetchDailyEnergyHistory(days: Int): Result<List<DailyEnergyRecord>> = withContext(Dispatchers.IO) {

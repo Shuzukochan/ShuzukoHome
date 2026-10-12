@@ -688,7 +688,8 @@ private fun MonthlyChartContent(
     val subBorder = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
 
     val monthKwh = powerData?.monthKwh ?: 0.0
-    val monthCost = powerData?.estimatedCostVnd ?: 0L
+    val unitPrice = 3800L // 3.800 đ/kWh cố định điện phòng trọ
+    val monthCost = powerData?.estimatedCostVnd ?: (monthKwh * unitPrice).toLong()
     val totalKwh = powerData?.totalEnergyKwh ?: 0.0
 
     val currentDayOfMonth = remember {
@@ -698,6 +699,9 @@ private fun MonthlyChartContent(
         Calendar.getInstance().getActualMaximum(Calendar.DAY_OF_MONTH)
     }
     val projectedKwh = if (currentDayOfMonth > 0) (monthKwh / currentDayOfMonth) * totalDaysInMonth else monthKwh
+    val projectedCost = (projectedKwh * unitPrice).toLong()
+    val dailyAvgKwh = if (currentDayOfMonth > 0) monthKwh / currentDayOfMonth else monthKwh
+    val dailyAvgCost = (dailyAvgKwh * unitPrice).toLong()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -722,7 +726,7 @@ private fun MonthlyChartContent(
                     ) {
                         Column {
                             Text(
-                                text = "Điện năng tiêu thụ tháng này",
+                                text = "Điện tiêu thụ tháng này",
                                 color = textSecondary,
                                 fontSize = 11.sp
                             )
@@ -746,7 +750,7 @@ private fun MonthlyChartContent(
 
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
-                                text = "Tiền điện ước tính (EVN)",
+                                text = "Tiền điện trọ (3.800 đ/kWh)",
                                 color = textSecondary,
                                 fontSize = 11.sp
                             )
@@ -767,7 +771,7 @@ private fun MonthlyChartContent(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "Dự kiến cả tháng: ~${String.format("%.1f", projectedKwh)} kWh",
+                            text = "Dự kiến cả tháng: ~${String.format("%,d đ", projectedCost)} (~${String.format("%.1f", projectedKwh)} kWh)",
                             color = textSecondary,
                             fontSize = 10.5.sp
                         )
@@ -782,10 +786,10 @@ private fun MonthlyChartContent(
             }
         }
 
-        // Bảng 6 Bậc Thang Điện EVN Sinh Hoạt
+        // Bảng Kê Chi Tiết Tiền Điện Phòng Trọ
         item {
             Text(
-                text = "Bậc thang biểu giá điện EVN sinh hoạt",
+                text = "Bảng kê tiền điện phòng trọ",
                 color = textPrimary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
@@ -794,128 +798,207 @@ private fun MonthlyChartContent(
         }
 
         item {
-            // Định nghĩa 6 bậc thang điện sinh hoạt EVN
-            val tiers = listOf(
-                TierInfo("Bậc 1", "0 - 50 kWh", 50.0, 1893L, SuccessGreen),
-                TierInfo("Bậc 2", "51 - 100 kWh", 50.0, 1956L, SuccessGreen),
-                TierInfo("Bậc 3", "101 - 200 kWh", 100.0, 2271L, CyanNeon),
-                TierInfo("Bậc 4", "201 - 300 kWh", 100.0, 2860L, EnergyAmber),
-                TierInfo("Bậc 5", "301 - 400 kWh", 100.0, 3197L, Color(0xFFF97316)),
-                TierInfo("Bậc 6", "Trên 400 kWh", Double.MAX_VALUE, 3302L, ErrorRed)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = cardColor.copy(alpha = 0.5f),
+                border = androidx.compose.foundation.BorderStroke(1.dp, subBorder)
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // 1. Đơn giá điện trọ
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Đơn giá cố định",
+                            color = textSecondary,
+                            fontSize = 12.sp
+                        )
+                        Text(
+                            text = "3.800 đ / 1 kWh",
+                            color = EnergyAmber,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    // 2. Số điện tháng này
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Điện năng đã dùng",
+                            color = textSecondary,
+                            fontSize = 12.sp
+                        )
+                        Text(
+                            text = String.format("%.2f kWh", monthKwh),
+                            color = textPrimary,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    // 3. Bình quân mỗi ngày
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Chi phí bình quân ngày",
+                            color = textSecondary,
+                            fontSize = 12.sp
+                        )
+                        Text(
+                            text = "~${String.format("%,d đ", dailyAvgCost)} / ngày (${String.format("%.2f", dailyAvgKwh)} kWh)",
+                            color = CyanNeon,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    // 4. Tiến độ chu kỳ tháng
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Chu kỳ ngày trong tháng",
+                            color = textSecondary,
+                            fontSize = 12.sp
+                        )
+                        Text(
+                            text = "Ngày $currentDayOfMonth / $totalDaysInMonth",
+                            color = textSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(subBorder.copy(alpha = 0.5f))
+                    )
+
+                    // Tổng tiền điện tháng
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Tổng tiền điện tạm tính",
+                            color = textPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = String.format("%,d đ", monthCost),
+                            color = SuccessGreen,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+            }
+        }
+
+        // Mức Độ Tiêu Thụ Trong Tháng
+        item {
+            Text(
+                text = "Mức độ chi tiêu điện trong tháng",
+                color = textPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+        }
+
+        item {
+            val brackets = listOf(
+                Pair("Tiết kiệm (< 100 kWh)", 100.0 to SuccessGreen),
+                Pair("Trung bình (100 - 200 kWh)", 200.0 to CyanNeon),
+                Pair("Cao - Bật máy lạnh (200 - 300 kWh)", 300.0 to EnergyAmber),
+                Pair("Rất cao (> 300 kWh)", 400.0 to ErrorRed)
             )
 
-            var remainingKwh = monthKwh
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                tiers.forEachIndexed { index, tier ->
-                    val kwhInThisTier = if (tier.tierCapacity == Double.MAX_VALUE) {
-                        maxOf(0.0, remainingKwh)
-                    } else {
-                        minOf(remainingKwh, tier.tierCapacity).coerceAtLeast(0.0)
-                    }
-                    remainingKwh = maxOf(0.0, remainingKwh - tier.tierCapacity)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = cardColor.copy(alpha = 0.5f),
+                border = androidx.compose.foundation.BorderStroke(1.dp, subBorder)
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val progressRatio = (monthKwh / 300.0).coerceIn(0.02, 1.0).toFloat()
 
-                    val isFilled = tier.tierCapacity != Double.MAX_VALUE && kwhInThisTier >= tier.tierCapacity
-                    val isActive = kwhInThisTier > 0 && !isFilled
-                    val progress = if (tier.tierCapacity == Double.MAX_VALUE) {
-                        if (kwhInThisTier > 0) 1f else 0f
-                    } else {
-                        (kwhInThisTier / tier.tierCapacity).toFloat().coerceIn(0f, 1f)
-                    }
-                    val tierCost = (kwhInThisTier * tier.pricePerKwh).toLong()
-
-                    Surface(
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        color = cardColor.copy(alpha = if (isActive) 0.85f else 0.45f),
-                        border = androidx.compose.foundation.BorderStroke(
-                            1.dp,
-                            if (isActive) tier.color.copy(alpha = 0.5f) else subBorder.copy(alpha = 0.4f)
-                        )
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .background(tier.color, CircleShape)
+                        Text(
+                            text = when {
+                                monthKwh < 100 -> "Mức hiện tại: Tiết kiệm"
+                                monthKwh < 200 -> "Mức hiện tại: Trung bình"
+                                monthKwh < 300 -> "Mức hiện tại: Tiêu thụ cao (Máy lạnh)"
+                                else -> "Mức hiện tại: Rất cao"
+                            },
+                            color = when {
+                                monthKwh < 100 -> SuccessGreen
+                                monthKwh < 200 -> CyanNeon
+                                monthKwh < 300 -> EnergyAmber
+                                else -> ErrorRed
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${String.format("%.1f", monthKwh)} / 300 kWh",
+                            color = textSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+
+                    // Progress Bar
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(subBorder.copy(alpha = 0.4f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(progressRatio)
+                                .height(8.dp)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(SuccessGreen, CyanNeon, EnergyAmber, ErrorRed)
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "${tier.name} (${tier.range})",
-                                        color = textPrimary,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = "${String.format("%,d", tier.pricePerKwh)} đ/kWh",
-                                        color = textSecondary,
-                                        fontSize = 10.5.sp
-                                    )
-                                    if (tierCost > 0) {
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = String.format("%,d đ", tierCost),
-                                            color = tier.color,
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(6.dp))
-
-                            // Thanh tiến độ của bậc
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(6.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(subBorder.copy(alpha = 0.4f))
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(progress)
-                                        .height(6.dp)
-                                        .background(tier.color)
                                 )
-                            }
+                        )
+                    }
 
-                            Spacer(modifier = Modifier.height(3.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = if (tier.tierCapacity == Double.MAX_VALUE) {
-                                        "Đã dùng: ${String.format("%.1f", kwhInThisTier)} kWh"
-                                    } else {
-                                        "Đã dùng: ${String.format("%.1f", kwhInThisTier)} / ${tier.tierCapacity.toInt()} kWh"
-                                    },
-                                    color = textSecondary,
-                                    fontSize = 9.5.sp
-                                )
-                                Text(
-                                    text = when {
-                                        isFilled -> "Đã chạm mức tối đa"
-                                        isActive -> "Đang tiêu thụ trong bậc này"
-                                        else -> "Chưa chạm mức"
-                                    },
-                                    color = if (isActive) tier.color else textSecondary.copy(alpha = 0.7f),
-                                    fontSize = 9.5.sp,
-                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal
-                                )
-                            }
-                        }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(text = "0 kWh\n(0 đ)", color = textSecondary, fontSize = 9.sp)
+                        Text(text = "100 kWh\n(380k)", color = textSecondary, fontSize = 9.sp, textAlign = TextAlign.Center)
+                        Text(text = "200 kWh\n(760k)", color = textSecondary, fontSize = 9.sp, textAlign = TextAlign.Center)
+                        Text(text = "300+ kWh\n(1.14tr+)", color = textSecondary, fontSize = 9.sp, textAlign = TextAlign.End)
                     }
                 }
             }
@@ -923,7 +1006,7 @@ private fun MonthlyChartContent(
 
         item {
             Text(
-                text = "* Giá điện sinh hoạt chưa bao gồm 8% thuế GTGT (VAT). Ứng dụng đã tự động cộng thuế VAT vào tiền ước tính tổng.",
+                text = "* Tiền điện được tính cố định theo công thức: Số kWh × 3.800 đ. Không áp dụng bậc thang lũy tiến EVN hay phát sinh thuế VAT.",
                 color = textSecondary.copy(alpha = 0.7f),
                 fontSize = 10.sp,
                 modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
@@ -931,11 +1014,3 @@ private fun MonthlyChartContent(
         }
     }
 }
-
-private data class TierInfo(
-    val name: String,
-    val range: String,
-    val tierCapacity: Double,
-    val pricePerKwh: Long,
-    val color: Color
-)
