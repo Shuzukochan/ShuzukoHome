@@ -83,14 +83,7 @@ import shuzuko.home.ui.theme.ElectricBlue
 import shuzuko.home.ui.theme.EnergyAmber
 import shuzuko.home.ui.theme.ErrorRed
 import shuzuko.home.ui.theme.SuccessGreen
-
-data class SmartLight(
-    val id: String,
-    val name: String,
-    val room: String,
-    val isOn: Boolean,
-    val brightness: Float
-)
+import shuzuko.home.domain.model.SmartLight
 
 @Composable
 fun HomeScreen(
@@ -116,6 +109,7 @@ fun HomeScreen(
     var showBreakerOffDialog by remember { mutableStateOf(false) }
     var isTogglingBreaker by remember { mutableStateOf(false) }
     var showEnergyChartDialog by remember { mutableStateOf(false) }
+    var selectedLightForDetail by remember { mutableStateOf<SmartLight?>(null) }
 
     // Kết nối WebSocket nhận dữ liệu Real-time tức thì (0s delay, không cần polling)
     DisposableEffect(haConfig?.isConnected) {
@@ -127,13 +121,14 @@ fun HomeScreen(
         }
     }
 
-    val lights = remember {
-        mutableStateListOf(
-            SmartLight("light.living_room", "Đèn Trần Chính", "Phòng Khách", true, 0.85f),
-            SmartLight("light.kitchen", "Đèn Đảo Bếp", "Nhà Bếp", true, 0.60f),
-            SmartLight("light.bedroom", "Đèn Ngủ Ambient", "Phòng Ngủ", false, 0.40f),
-            SmartLight("light.balcony", "Đèn Trang Trí", "Ban Công", false, 0.20f)
-        )
+    // Danh sách đèn từ Home Assistant Repository (Real-time Flow)
+    val lights by haRepo.lightsFlow.collectAsState()
+
+    // Tự động đồng bộ danh sách thiết bị chiếu sáng khi kết nối HA
+    LaunchedEffect(haConfig?.isConnected) {
+        if (haConfig?.isConnected == true) {
+            haRepo.fetchLights()
+        }
     }
 
     Box(
@@ -209,8 +204,8 @@ fun HomeScreen(
                             shape = RoundedCornerShape(8.dp),
                             color = ElectricBlue.copy(alpha = 0.12f),
                             modifier = Modifier.clickable {
-                                for (i in lights.indices) {
-                                    lights[i] = lights[i].copy(isOn = false)
+                                scope.launch {
+                                    haRepo.turnAllLights(false)
                                 }
                             }
                         ) {
@@ -227,8 +222,8 @@ fun HomeScreen(
                             shape = RoundedCornerShape(8.dp),
                             color = CyanAccent.copy(alpha = 0.15f),
                             modifier = Modifier.clickable {
-                                for (i in lights.indices) {
-                                    lights[i] = lights[i].copy(isOn = true)
+                                scope.launch {
+                                    haRepo.turnAllLights(true)
                                 }
                             }
                         ) {
@@ -244,23 +239,21 @@ fun HomeScreen(
                 }
             }
 
-            // 4 Light cards
-            items(lights) { light ->
+            // Light cards
+            items(lights, key = { it.id }) { light ->
                 LightControlCard(
                     light = light,
-                    onToggle = {
-                        val index = lights.indexOfFirst { it.id == light.id }
-                        if (index != -1) {
-                            lights[index] = lights[index].copy(isOn = !light.isOn)
+                    onClick = {
+                        selectedLightForDetail = light
+                    },
+                    onToggle = { turnOn ->
+                        scope.launch {
+                            haRepo.toggleLight(light.id, turnOn)
                         }
                     },
                     onBrightnessChange = { newBrightness ->
-                        val index = lights.indexOfFirst { it.id == light.id }
-                        if (index != -1) {
-                            lights[index] = lights[index].copy(
-                                brightness = newBrightness,
-                                isOn = if (newBrightness > 0f) true else light.isOn
-                            )
+                        scope.launch {
+                            haRepo.setLightBrightness(light.id, newBrightness)
                         }
                     }
                 )
@@ -333,6 +326,25 @@ fun HomeScreen(
                 onSyncHistory = {
                     scope.launch {
                         haRepo.fetchDailyEnergyHistory(days = 14)
+                    }
+                }
+            )
+        }
+
+        // Hộp thoại điều khiển đèn nâng cao & chi tiết
+        selectedLightForDetail?.let { selLight ->
+            val currentSelected = lights.find { it.id == selLight.id } ?: selLight
+            LightDetailDialog(
+                light = currentSelected,
+                onDismiss = { selectedLightForDetail = null },
+                onToggle = { turnOn ->
+                    scope.launch {
+                        haRepo.toggleLight(currentSelected.id, turnOn)
+                    }
+                },
+                onBrightnessChange = { newBrightness ->
+                    scope.launch {
+                        haRepo.setLightBrightness(currentSelected.id, newBrightness)
                     }
                 }
             )
@@ -925,7 +937,8 @@ private fun EnergyMeterCard(
 @Composable
 private fun LightControlCard(
     light: SmartLight,
-    onToggle: () -> Unit,
+    onClick: () -> Unit,
+    onToggle: (Boolean) -> Unit,
     onBrightnessChange: (Float) -> Unit
 ) {
     val textPrimary = MaterialTheme.colorScheme.onBackground
@@ -941,10 +954,12 @@ private fun LightControlCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .clickable { onClick() }
             .border(1.dp, animatedBorder, RoundedCornerShape(20.dp)),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (light.isOn) ElectricBlue.copy(alpha = 0.06f) else cardColor
+            containerColor = if (light.isOn) ElectricBlue.copy(alpha = 0.08f) else cardColor
         )
     ) {
         Column(
@@ -978,7 +993,7 @@ private fun LightControlCard(
 
                 Switch(
                     checked = light.isOn,
-                    onCheckedChange = { onToggle() },
+                    onCheckedChange = { onToggle(it) },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.White,
                         checkedTrackColor = ElectricBlue,
@@ -1010,29 +1025,54 @@ private fun LightControlCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Brightness Slider
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Slider(
-                    value = if (light.isOn) light.brightness else 0f,
-                    onValueChange = onBrightnessChange,
-                    enabled = light.isOn,
-                    modifier = Modifier.weight(1f),
-                    colors = SliderDefaults.colors(
-                        thumbColor = CyanNeon,
-                        activeTrackColor = CyanAccent,
-                        inactiveTrackColor = textSecondary.copy(alpha = 0.25f)
+            // Brightness Slider (hoặc trạng thái công tắc nếu không hỗ trợ chỉnh độ sáng)
+            if (light.supportsBrightness) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Slider(
+                        value = if (light.isOn) light.brightness else 0f,
+                        onValueChange = onBrightnessChange,
+                        enabled = light.isOn,
+                        modifier = Modifier.weight(1f),
+                        colors = SliderDefaults.colors(
+                            thumbColor = CyanNeon,
+                            activeTrackColor = CyanAccent,
+                            inactiveTrackColor = textSecondary.copy(alpha = 0.25f)
+                        )
                     )
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "${if (light.isOn) (light.brightness * 100).toInt() else 0}%",
-                    color = textSecondary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "${if (light.isOn) (light.brightness * 100).toInt() else 0}%",
+                        color = textSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(cardColor.copy(alpha = 0.5f))
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Công tắc",
+                        color = textSecondary,
+                        fontSize = 11.sp
+                    )
+                    Text(
+                        text = if (light.isOn) "BẬT" else "TẮT",
+                        color = if (light.isOn) ElectricBlue else textSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
     }

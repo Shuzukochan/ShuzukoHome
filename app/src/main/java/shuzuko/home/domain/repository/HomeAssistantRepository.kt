@@ -5,11 +5,13 @@ import shuzuko.home.domain.model.DailyEnergyRecord
 import shuzuko.home.domain.model.HaEntity
 import shuzuko.home.domain.model.HomeAssistantConfig
 import shuzuko.home.domain.model.PowerMeterData
+import shuzuko.home.domain.model.SmartLight
 
 interface HomeAssistantRepository {
     val configFlow: StateFlow<HomeAssistantConfig?>
     val powerMeterDataFlow: StateFlow<PowerMeterData?>
     val dailyEnergyHistoryFlow: StateFlow<List<DailyEnergyRecord>>
+    val lightsFlow: StateFlow<List<SmartLight>>
 
     suspend fun testConnection(serverUrl: String, accessToken: String): Result<HomeAssistantConfig>
     suspend fun saveConfig(config: HomeAssistantConfig)
@@ -18,6 +20,10 @@ interface HomeAssistantRepository {
     suspend fun fetchDailyEnergyHistory(days: Int = 7): Result<List<DailyEnergyRecord>>
     suspend fun fetchAllEntities(): Result<List<HaEntity>>
     suspend fun toggleSwitch(entityId: String, turnOn: Boolean): Result<Boolean>
+    suspend fun fetchLights(): Result<List<SmartLight>>
+    suspend fun toggleLight(entityId: String, turnOn: Boolean): Result<Boolean>
+    suspend fun setLightBrightness(entityId: String, brightness: Float): Result<Boolean>
+    suspend fun turnAllLights(turnOn: Boolean): Result<Boolean>
     fun startRealtimeStream()
     fun stopRealtimeStream()
 }

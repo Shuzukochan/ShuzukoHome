@@ -23,6 +23,7 @@ import shuzuko.home.domain.model.DailyEnergyRecord
 import shuzuko.home.domain.model.HaEntity
 import shuzuko.home.domain.model.HomeAssistantConfig
 import shuzuko.home.domain.model.PowerMeterData
+import shuzuko.home.domain.model.SmartLight
 import shuzuko.home.domain.repository.HomeAssistantRepository
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -57,6 +58,15 @@ class HomeAssistantRepositoryImpl(
     private val _dailyEnergyHistoryFlow = MutableStateFlow<List<DailyEnergyRecord>>(emptyList())
     override val dailyEnergyHistoryFlow: StateFlow<List<DailyEnergyRecord>> = _dailyEnergyHistoryFlow.asStateFlow()
 
+    private val defaultLights = listOf(
+        SmartLight("light.living_room", "Đèn Trần Chính", "Phòng Khách", true, 0.85f),
+        SmartLight("light.kitchen", "Đèn Đảo Bếp", "Nhà Bếp", true, 0.60f),
+        SmartLight("light.bedroom", "Đèn Ngủ Ambient", "Phòng Ngủ", false, 0.40f),
+        SmartLight("light.balcony", "Đèn Trang Trí", "Ban Công", false, 0.20f)
+    )
+    private val _lightsFlow = MutableStateFlow<List<SmartLight>>(defaultLights)
+    override val lightsFlow: StateFlow<List<SmartLight>> = _lightsFlow.asStateFlow()
+
     private var lastDetectedEnergyEntityId: String? = null
     private var hasTodayUtilityHelper: Boolean = false
     private var hasMonthUtilityHelper: Boolean = false
@@ -67,6 +77,13 @@ class HomeAssistantRepositoryImpl(
 
     init {
         _configFlow.value = preferencesManager.haConfigFlow.value
+        if (_configFlow.value?.isConnected == true) {
+            repoScope.launch {
+                try {
+                    fetchLights()
+                } catch (_: Exception) {}
+            }
+        }
     }
 
     private fun normalizeUrl(rawUrl: String): String {
@@ -574,6 +591,223 @@ class HomeAssistantRepositoryImpl(
         }
     }
 
+    override suspend fun fetchLights(): Result<List<SmartLight>> = withContext(Dispatchers.IO) {
+        val config = _configFlow.value ?: preferencesManager.haConfigFlow.value
+        if (config == null || !config.isConnected) {
+            return@withContext Result.success(_lightsFlow.value)
+        }
+
+        try {
+            val request = Request.Builder()
+                .url("${config.serverUrl}/api/states")
+                .header("Authorization", "Bearer ${config.accessToken}")
+                .header("Content-Type", "application/json")
+                .get()
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    return@withContext Result.success(_lightsFlow.value)
+                }
+                val body = response.body?.string().orEmpty()
+                val jsonArray = JSONArray(body)
+                val haLights = mutableListOf<SmartLight>()
+
+                for (i in 0 until jsonArray.length()) {
+                    val obj = jsonArray.optJSONObject(i) ?: continue
+                    val entityId = obj.optString("entity_id", "")
+                    val entityIdLower = entityId.lowercase()
+                    val attrs = obj.optJSONObject("attributes") ?: JSONObject()
+                    val friendlyName = attrs.optString("friendly_name", entityId)
+                    val fnLower = friendlyName.lowercase()
+
+                    val isLightDomain = entityIdLower.startsWith("light.")
+                    val isLightSwitch = entityIdLower.startsWith("switch.") && (
+                        fnLower.contains("đèn") || fnLower.contains("den") || fnLower.contains("light") ||
+                        entityIdLower.contains("den") || entityIdLower.contains("light")
+                    )
+
+                    if (isLightDomain || isLightSwitch) {
+                        val stateStr = obj.optString("state", "").lowercase()
+                        val isOn = stateStr == "on"
+                        val brightnessRaw = attrs.optInt("brightness", -1)
+                        val supportsBrightness = isLightDomain && (
+                            brightnessRaw >= 0 || (attrs.optJSONArray("supported_color_modes")?.length() ?: 0) > 1
+                        )
+                        val brightness = if (brightnessRaw > 0) (brightnessRaw / 255.0f).coerceIn(0.01f, 1.0f) else 1.0f
+                        val room = detectRoom(friendlyName, entityId)
+
+                        haLights.add(
+                            SmartLight(
+                                id = entityId,
+                                name = if (friendlyName.isNotBlank()) friendlyName else entityId,
+                                room = room,
+                                isOn = isOn,
+                                brightness = brightness,
+                                supportsBrightness = supportsBrightness
+                            )
+                        )
+                    }
+                }
+
+                if (haLights.isNotEmpty()) {
+                    _lightsFlow.value = haLights
+                    Result.success(haLights)
+                } else {
+                    Result.success(_lightsFlow.value)
+                }
+            }
+        } catch (e: Exception) {
+            Result.success(_lightsFlow.value)
+        }
+    }
+
+    override suspend fun toggleLight(entityId: String, turnOn: Boolean): Result<Boolean> = withContext(Dispatchers.IO) {
+        // Cập nhật phản hồi ngay lập tức trên UI (Optimistic update 0ms delay)
+        val currentList = _lightsFlow.value.toMutableList()
+        val idx = currentList.indexOfFirst { it.id == entityId }
+        if (idx >= 0) {
+            currentList[idx] = currentList[idx].copy(isOn = turnOn)
+            _lightsFlow.value = currentList
+        }
+
+        val config = _configFlow.value ?: preferencesManager.haConfigFlow.value
+        if (config == null || !config.isConnected) {
+            return@withContext Result.success(true)
+        }
+
+        try {
+            val domain = if (entityId.startsWith("light.")) "light" else "switch"
+            val service = if (turnOn) "turn_on" else "turn_off"
+
+            val jsonBody = JSONObject().apply {
+                put("entity_id", entityId)
+            }
+            val requestBody = jsonBody.toString().toRequestBody("application/json".toMediaType())
+
+            val request = Request.Builder()
+                .url("${config.serverUrl}/api/services/$domain/$service")
+                .header("Authorization", "Bearer ${config.accessToken}")
+                .post(requestBody)
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                if (response.isSuccessful) {
+                    Result.success(true)
+                } else {
+                    Result.failure(IllegalStateException("Lỗi điều khiển đèn: ${response.code}"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun setLightBrightness(entityId: String, brightness: Float): Result<Boolean> = withContext(Dispatchers.IO) {
+        val clamped = brightness.coerceIn(0.0f, 1.0f)
+        val shouldBeOn = clamped > 0.0f
+
+        val currentList = _lightsFlow.value.toMutableList()
+        val idx = currentList.indexOfFirst { it.id == entityId }
+        if (idx >= 0) {
+            currentList[idx] = currentList[idx].copy(brightness = clamped, isOn = shouldBeOn)
+            _lightsFlow.value = currentList
+        }
+
+        val config = _configFlow.value ?: preferencesManager.haConfigFlow.value
+        if (config == null || !config.isConnected) {
+            return@withContext Result.success(true)
+        }
+
+        try {
+            val domain = if (entityId.startsWith("light.")) "light" else "switch"
+            val service = if (shouldBeOn) "turn_on" else "turn_off"
+
+            val jsonBody = JSONObject().apply {
+                put("entity_id", entityId)
+                if (domain == "light" && shouldBeOn) {
+                    put("brightness_pct", (clamped * 100).toInt().coerceIn(1, 100))
+                }
+            }
+            val requestBody = jsonBody.toString().toRequestBody("application/json".toMediaType())
+
+            val request = Request.Builder()
+                .url("${config.serverUrl}/api/services/$domain/$service")
+                .header("Authorization", "Bearer ${config.accessToken}")
+                .post(requestBody)
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                if (response.isSuccessful) {
+                    Result.success(true)
+                } else {
+                    Result.failure(IllegalStateException("Lỗi chỉnh độ sáng: ${response.code}"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun turnAllLights(turnOn: Boolean): Result<Boolean> = withContext(Dispatchers.IO) {
+        val currentList = _lightsFlow.value.map { it.copy(isOn = turnOn) }
+        _lightsFlow.value = currentList
+
+        val config = _configFlow.value ?: preferencesManager.haConfigFlow.value
+        if (config == null || !config.isConnected) {
+            return@withContext Result.success(true)
+        }
+
+        try {
+            val lightIds = currentList.filter { it.id.startsWith("light.") }.map { it.id }
+            val switchIds = currentList.filter { it.id.startsWith("switch.") }.map { it.id }
+            val service = if (turnOn) "turn_on" else "turn_off"
+
+            if (lightIds.isNotEmpty()) {
+                val jsonBody = JSONObject().apply {
+                    put("entity_id", JSONArray(lightIds))
+                }
+                val request = Request.Builder()
+                    .url("${config.serverUrl}/api/services/light/$service")
+                    .header("Authorization", "Bearer ${config.accessToken}")
+                    .post(jsonBody.toString().toRequestBody("application/json".toMediaType()))
+                    .build()
+                client.newCall(request).execute().close()
+            }
+
+            if (switchIds.isNotEmpty()) {
+                val jsonBody = JSONObject().apply {
+                    put("entity_id", JSONArray(switchIds))
+                }
+                val request = Request.Builder()
+                    .url("${config.serverUrl}/api/services/switch/$service")
+                    .header("Authorization", "Bearer ${config.accessToken}")
+                    .post(jsonBody.toString().toRequestBody("application/json".toMediaType()))
+                    .build()
+                client.newCall(request).execute().close()
+            }
+
+            Result.success(true)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private fun detectRoom(friendlyName: String, entityId: String): String {
+        val lower = (friendlyName + " " + entityId).lowercase()
+        return when {
+            lower.contains("khách") || lower.contains("living") -> "Phòng Khách"
+            lower.contains("bếp") || lower.contains("kitchen") -> "Nhà Bếp"
+            lower.contains("ngủ") || lower.contains("bedroom") -> "Phòng Ngủ"
+            lower.contains("ban công") || lower.contains("balcony") -> "Ban Công"
+            lower.contains("tắm") || lower.contains("vệ sinh") || lower.contains("toilet") || lower.contains("wc") || lower.contains("bath") -> "Phòng Tắm"
+            lower.contains("làm việc") || lower.contains("bàn") || lower.contains("desk") || lower.contains("office") -> "Bàn Làm Việc"
+            lower.contains("hành lang") || lower.contains("sảnh") || lower.contains("corridor") || lower.contains("hall") -> "Hành Lang"
+            lower.contains("sân") || lower.contains("garden") || lower.contains("yard") -> "Sân Vườn"
+            else -> "Nhà thông minh"
+        }
+    }
+
     companion object {
         const val RENTAL_ELECTRIC_PRICE_PER_KWH = 3800.0 // Giá điện phòng trọ: cố định 3.800 đ/kWh
     }
@@ -813,6 +1047,7 @@ class HomeAssistantRepositoryImpl(
                             // Tải dữ liệu ban đầu
                             repoScope.launch {
                                 fetchPowerMeterData()
+                                fetchLights()
                             }
                         }
                         "event" -> {
@@ -1050,6 +1285,42 @@ class HomeAssistantRepositoryImpl(
                         hasRelevantChange = true
                     }
                 }
+            }
+        }
+
+        // 4. Quản lý cập nhật thời gian thực cho Đèn (Light & Light Switches)
+        val isLightEntity = entityId.startsWith("light.") || (entityId.startsWith("switch.") && (
+            fnLower.contains("đèn") || fnLower.contains("den") || fnLower.contains("light") ||
+            entityId.contains("den") || entityId.contains("light")
+        ))
+        val isKnownLight = _lightsFlow.value.any { it.id == entityId }
+        if (isLightEntity || isKnownLight) {
+            val isOn = stateStr.equals("on", true)
+            val rawBrightness = attrs.optInt("brightness", -1)
+            val brightnessVal = if (rawBrightness > 0) (rawBrightness / 255.0f).coerceIn(0.01f, 1.0f) else null
+
+            val currentLights = _lightsFlow.value.toMutableList()
+            val existingIdx = currentLights.indexOfFirst { it.id == entityId }
+            if (existingIdx >= 0) {
+                val currentItem = currentLights[existingIdx]
+                currentLights[existingIdx] = currentItem.copy(
+                    isOn = isOn,
+                    brightness = brightnessVal ?: currentItem.brightness
+                )
+                _lightsFlow.value = currentLights
+            } else if (entityId.startsWith("light.")) {
+                val room = detectRoom(friendlyName, entityId)
+                currentLights.add(
+                    SmartLight(
+                        id = entityId,
+                        name = if (friendlyName.isNotBlank()) friendlyName else entityId,
+                        room = room,
+                        isOn = isOn,
+                        brightness = brightnessVal ?: 1.0f,
+                        supportsBrightness = rawBrightness >= 0 || (attrs.optJSONArray("supported_color_modes")?.length() ?: 0) > 1
+                    )
+                )
+                _lightsFlow.value = currentLights
             }
         }
 
