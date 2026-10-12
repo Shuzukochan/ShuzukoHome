@@ -110,6 +110,7 @@ fun HomeScreen(
     var isTogglingBreaker by remember { mutableStateOf(false) }
     var showEnergyChartDialog by remember { mutableStateOf(false) }
     var selectedLightForDetail by remember { mutableStateOf<SmartLight?>(null) }
+    var isSyncingLights by remember { mutableStateOf(false) }
 
     // Kết nối WebSocket nhận dữ liệu Real-time tức thì (0s delay, không cần polling)
     DisposableEffect(haConfig?.isConnected) {
@@ -124,9 +125,17 @@ fun HomeScreen(
     // Danh sách đèn từ Home Assistant Repository (Real-time Flow)
     val lights by haRepo.lightsFlow.collectAsState()
 
-    // Tự động đồng bộ danh sách thiết bị chiếu sáng khi kết nối HA
+    // Tự động đồng bộ nguồn điện và đèn ngay khi mở màn hình
+    LaunchedEffect(Unit) {
+        if (haConfig?.isConnected == true) {
+            haRepo.fetchPowerMeterData()
+            haRepo.fetchLights()
+        }
+    }
+
     LaunchedEffect(haConfig?.isConnected) {
         if (haConfig?.isConnected == true) {
+            haRepo.fetchPowerMeterData()
             haRepo.fetchLights()
         }
     }
@@ -200,63 +209,163 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = ElectricBlue.copy(alpha = 0.12f),
-                            modifier = Modifier.clickable {
+                        IconButton(
+                            onClick = {
                                 scope.launch {
-                                    haRepo.turnAllLights(false)
+                                    isSyncingLights = true
+                                    haRepo.fetchLights()
+                                    isSyncingLights = false
                                 }
-                            }
+                            },
+                            modifier = Modifier.size(32.dp)
                         ) {
-                            Text(
-                                text = "Tắt hết",
-                                color = ElectricBlue,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            Icon(
+                                imageVector = Icons.Rounded.Sync,
+                                contentDescription = "Đồng bộ đèn",
+                                tint = if (isSyncingLights) CyanNeon else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
 
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = CyanAccent.copy(alpha = 0.15f),
-                            modifier = Modifier.clickable {
-                                scope.launch {
-                                    haRepo.turnAllLights(true)
+                        if (lights.isNotEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = ElectricBlue.copy(alpha = 0.12f),
+                                modifier = Modifier.clickable {
+                                    scope.launch {
+                                        haRepo.turnAllLights(false)
+                                    }
                                 }
+                            ) {
+                                Text(
+                                    text = "Tắt hết",
+                                    color = ElectricBlue,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
                             }
-                        ) {
-                            Text(
-                                text = "Bật hết",
-                                color = CyanAccent,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                            )
+
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = CyanAccent.copy(alpha = 0.15f),
+                                modifier = Modifier.clickable {
+                                    scope.launch {
+                                        haRepo.turnAllLights(true)
+                                    }
+                                }
+                            ) {
+                                Text(
+                                    text = "Bật hết",
+                                    color = CyanAccent,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            // Light cards
-            items(lights, key = { it.id }) { light ->
-                LightControlCard(
-                    light = light,
-                    onClick = {
-                        selectedLightForDetail = light
-                    },
-                    onToggle = { turnOn ->
-                        scope.launch {
-                            haRepo.toggleLight(light.id, turnOn)
-                        }
-                    },
-                    onBrightnessChange = { newBrightness ->
-                        scope.launch {
-                            haRepo.setLightBrightness(light.id, newBrightness)
+            // Danh sách đèn (hoặc thẻ thông báo nếu chưa có đèn từ Home Assistant)
+            if (lights.isEmpty()) {
+                item(span = { GridItemSpan(2) }) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp)),
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 24.dp, horizontal = 16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lightbulb,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                modifier = Modifier.size(36.dp)
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = if (haConfig?.isConnected == true)
+                                    if (isSyncingLights) "Đang quét thiết bị từ Home Assistant..." else "Chưa phát hiện thiết bị đèn nào"
+                                else
+                                    "Chưa kết nối Home Assistant",
+                                color = MaterialTheme.colorScheme.onBackground,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = if (haConfig?.isConnected == true)
+                                    "Nhấn nút bên dưới để lấy danh sách đèn thực tế từ máy chủ"
+                                else
+                                    "Vào mục Cài đặt để kết nối với máy chủ Home Assistant",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                            if (haConfig?.isConnected == true) {
+                                Spacer(modifier = Modifier.height(14.dp))
+                                Button(
+                                    onClick = {
+                                        scope.launch {
+                                            isSyncingLights = true
+                                            haRepo.fetchLights()
+                                            isSyncingLights = false
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Sync,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp),
+                                        tint = Color.White
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (isSyncingLights) "Đang quét..." else "Quét lại đèn ngay",
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
                         }
                     }
-                )
+                }
+            } else {
+                items(lights, key = { it.id }) { light ->
+                    LightControlCard(
+                        light = light,
+                        onClick = {
+                            selectedLightForDetail = light
+                        },
+                        onToggle = { turnOn ->
+                            scope.launch {
+                                haRepo.toggleLight(light.id, turnOn)
+                            }
+                        },
+                        onBrightnessChange = { newBrightness ->
+                            scope.launch {
+                                haRepo.setLightBrightness(light.id, newBrightness)
+                            }
+                        }
+                    )
+                }
             }
 
             // Bottom space for floating navigation bar

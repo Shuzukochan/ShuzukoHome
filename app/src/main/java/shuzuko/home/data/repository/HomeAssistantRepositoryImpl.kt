@@ -58,13 +58,8 @@ class HomeAssistantRepositoryImpl(
     private val _dailyEnergyHistoryFlow = MutableStateFlow<List<DailyEnergyRecord>>(emptyList())
     override val dailyEnergyHistoryFlow: StateFlow<List<DailyEnergyRecord>> = _dailyEnergyHistoryFlow.asStateFlow()
 
-    private val defaultLights = listOf(
-        SmartLight("light.living_room_miot", "Đèn Trần Chính", "Phòng Khách", true, 0.85f, isMiot = true, isLocalLan = true),
-        SmartLight("light.kitchen_miot", "Đèn Đảo Bếp", "Nhà Bếp", true, 0.60f, isMiot = true, isLocalLan = true),
-        SmartLight("light.bedroom_miot", "Đèn Ngủ Ambient", "Phòng Ngủ", false, 0.40f, isMiot = true, isLocalLan = true),
-        SmartLight("light.balcony_miot", "Đèn Ban Công", "Ban Công", false, 0.20f, isMiot = true, isLocalLan = true)
-    )
-    private val _lightsFlow = MutableStateFlow<List<SmartLight>>(defaultLights)
+    // Danh sách thiết bị chiếu sáng 100% từ Home Assistant (không dùng dữ liệu giả lập)
+    private val _lightsFlow = MutableStateFlow<List<SmartLight>>(emptyList())
     override val lightsFlow: StateFlow<List<SmartLight>> = _lightsFlow.asStateFlow()
 
     private var lastDetectedEnergyEntityId: String? = null
@@ -598,16 +593,17 @@ class HomeAssistantRepositoryImpl(
         }
 
         try {
+            val cleanUrl = normalizeUrl(config.serverUrl)
             val request = Request.Builder()
-                .url("${config.serverUrl}/api/states")
-                .header("Authorization", "Bearer ${config.accessToken}")
+                .url("$cleanUrl/api/states")
+                .header("Authorization", "Bearer ${config.accessToken.trim()}")
                 .header("Content-Type", "application/json")
                 .get()
                 .build()
 
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    return@withContext Result.success(_lightsFlow.value)
+                    return@withContext Result.failure(IllegalStateException("Lỗi API states: ${response.code}"))
                 }
                 val body = response.body?.string().orEmpty()
                 val jsonArray = JSONArray(body)
@@ -643,7 +639,8 @@ class HomeAssistantRepositoryImpl(
                     val isLightSwitch = entityIdLower.startsWith("switch.") && (
                         fnLower.contains("đèn") || fnLower.contains("den") || fnLower.contains("light") ||
                         entityIdLower.contains("den") || entityIdLower.contains("light") ||
-                        model.contains("light") || model.contains("lamp") || model.contains("mono")
+                        model.contains("light") || model.contains("lamp") || model.contains("mono") ||
+                        attrs.optString("device_class").equals("light", true)
                     )
 
                     if (!isLightDomain && !isLightSwitch) {
@@ -669,7 +666,11 @@ class HomeAssistantRepositoryImpl(
                             model.startsWith("opple.") ||
                             model.startsWith("leshi.") ||
                             model.startsWith("linp.") ||
-                            model.startsWith("ptx.")
+                            model.startsWith("ptx.") ||
+                            model.startsWith("lumi.") ||
+                            model.startsWith("xiaomi.") ||
+                            model.startsWith("zimi.") ||
+                            model.startsWith("chuangmi.")
 
                     val isExplicitCloud = stateUpdater == "cloud" || attrs.optBoolean("miot_cloud", false)
                     val isLocalLan = isXiaomiMiot && !isExplicitCloud
@@ -702,18 +703,18 @@ class HomeAssistantRepositoryImpl(
                     }
                 }
 
-                // Nếu phát hiện thiết bị Xiaomi MIoT, ưu tiên tuyệt đối và chỉ dùng Xiaomi MIoT (tức thì 0 delay)
+                // Nếu phát hiện thiết bị Xiaomi MIoT, ưu tiên tuyệt đối; nếu không lấy các đèn cục bộ khác (không mock)
                 val finalLights = when {
                     miotLights.isNotEmpty() -> miotLights
                     otherNonCloudLights.isNotEmpty() -> otherNonCloudLights
-                    else -> _lightsFlow.value
+                    else -> emptyList()
                 }
 
                 _lightsFlow.value = finalLights
                 Result.success(finalLights)
             }
         } catch (e: Exception) {
-            Result.success(_lightsFlow.value)
+            Result.failure(e)
         }
     }
 
