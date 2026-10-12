@@ -52,6 +52,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -1088,6 +1089,15 @@ private fun LightControlCard(
         }
     }
 
+    var localBrightness by remember(light.id) { mutableFloatStateOf(light.brightness) }
+    var isDraggingBrightness by remember { mutableStateOf(false) }
+
+    LaunchedEffect(light.brightness) {
+        if (!isDraggingBrightness) {
+            localBrightness = light.brightness
+        }
+    }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -1166,51 +1176,18 @@ private fun LightControlCard(
                     modifier = Modifier.weight(1f, fill = false)
                 )
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (light.supportsRgb) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = Color(0xFFD500F9).copy(alpha = 0.15f)
-                        ) {
-                            Text(
-                                text = "🎨 RGB",
-                                color = Color(0xFFD500F9),
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                            )
-                        }
-                    } else if (light.supportsColorTemp) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = EnergyAmber.copy(alpha = 0.15f)
-                        ) {
-                            Text(
-                                text = "☀️ CCT",
-                                color = EnergyAmber,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-
-                    if (light.isMiot) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = if (light.isLocalLan) CyanAccent.copy(alpha = 0.14f) else EnergyAmber.copy(alpha = 0.14f)
-                        ) {
-                            Text(
-                                text = if (light.isLocalLan) "⚡ MIoT LAN" else "☁️ MIoT",
-                                color = if (light.isLocalLan) CyanNeon else EnergyAmber,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                            )
-                        }
+                if (light.isMiot) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (light.isLocalLan) CyanAccent.copy(alpha = 0.14f) else EnergyAmber.copy(alpha = 0.14f)
+                    ) {
+                        Text(
+                            text = if (light.isLocalLan) "⚡ MIoT LAN" else "☁️ MIoT",
+                            color = if (light.isLocalLan) CyanNeon else EnergyAmber,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                        )
                     }
                 }
             }
@@ -1224,8 +1201,15 @@ private fun LightControlCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Slider(
-                        value = if (light.isOn) light.brightness else 0f,
-                        onValueChange = onBrightnessChange,
+                        value = if (light.isOn || isDraggingBrightness) localBrightness else 0f,
+                        onValueChange = { newB ->
+                            isDraggingBrightness = true
+                            localBrightness = newB
+                        },
+                        onValueChangeFinished = {
+                            isDraggingBrightness = false
+                            onBrightnessChange(localBrightness)
+                        },
                         enabled = light.isOn,
                         modifier = Modifier.weight(1f),
                         colors = SliderDefaults.colors(
@@ -1236,47 +1220,11 @@ private fun LightControlCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "${if (light.isOn) (light.brightness * 100).toInt() else 0}%",
+                        text = "${if (light.isOn || isDraggingBrightness) (localBrightness * 100).toInt() else 0}%",
                         color = textSecondary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold
                     )
-                }
-
-                if (light.supportsColorTemp || light.supportsRgb || light.id.startsWith("light.")) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onClick() },
-                        shape = RoundedCornerShape(8.dp),
-                        color = bulbActiveColor.copy(alpha = 0.12f),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, bulbActiveColor.copy(alpha = 0.35f))
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 5.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "🎨 Đổi màu & Nhiệt độ",
-                                color = if (light.isOn) bulbActiveColor else textSecondary,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-
-                            Box(
-                                modifier = Modifier
-                                    .size(12.dp)
-                                    .clip(CircleShape)
-                                    .background(bulbActiveColor)
-                                    .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
-                            )
-                        }
-                    }
                 }
             } else {
                 Row(

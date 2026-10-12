@@ -754,8 +754,8 @@ class HomeAssistantRepositoryImpl(
                             fnLower.contains("bulb essential") || fnLower.contains("đèn gác") || entityIdLower.contains("den_gac") ||
                             fnLower.contains("gác") || entityIdLower.contains("gac")
 
-                    val supportsColorTemp = isLightDomain && (hasColorTempMode || isKnownColorBulb || true)
-                    val supportsRgb = isLightDomain && (hasRgbMode || isKnownColorBulb || true)
+                    val supportsColorTemp = isLightDomain && (hasColorTempMode || isKnownColorBulb || attrs.has("color_temp") || attrs.has("color_temp_kelvin"))
+                    val supportsRgb = isLightDomain && (hasRgbMode || isKnownColorBulb)
 
                     val colorTempKelvin = attrs.optInt("color_temp_kelvin", -1).takeIf { it > 0 }
                         ?: (attrs.optInt("color_temp", -1).takeIf { it > 0 }?.let { 1_000_000 / it })
