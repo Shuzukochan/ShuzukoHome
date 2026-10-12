@@ -193,7 +193,7 @@ class HomeAssistantRepositoryImpl(
                 var detectedDeviceStatus: String = "An toàn"
                 var detectedSwitchEntityId: String? = null
                 var detectedIsSwitchOn: Boolean = true
-                var sensorFriendlyName: String = "Công tơ điện Xiaomi (sanmei)"
+                var sensorFriendlyName: String = "Công tơ điện Xiaomi MIoT"
 
                 for (i in 0 until jsonArray.length()) {
                     val entity = jsonArray.optJSONObject(i) ?: continue
@@ -205,6 +205,13 @@ class HomeAssistantRepositoryImpl(
                     val deviceClass = attrs.optString("device_class", "").lowercase()
                     val friendlyName = attrs.optString("friendly_name", "")
                     val fnLower = friendlyName.lowercase()
+
+                    // Loại bỏ hoàn toàn mọi thực thể từ Xiaomi Home Cloud
+                    val isXiaomiHomeCloud = entityId.contains("xiaomi_home") ||
+                            entityId.contains("xhome") ||
+                            attrs.optString("platform").contains("xiaomi_home", true) ||
+                            attrs.optString("integration").contains("xiaomi_home", true)
+                    if (isXiaomiHomeCloud) continue
 
                     // Kiểm tra công tắc/aptomat đóng ngắt nguồn điện (Switch/Valve)
                     if (entityId.startsWith("switch.") || entityId.startsWith("valve.")) {
@@ -228,6 +235,42 @@ class HomeAssistantRepositoryImpl(
                             } else if (detectedSwitchEntityId == null && (entityId.contains("valve") || entityId.contains("switch"))) {
                                 detectedSwitchEntityId = entity.optString("entity_id", "")
                                 detectedIsSwitchOn = stateStr.equals("on", ignoreCase = true) || stateStr.equals("open", ignoreCase = true)
+                            }
+
+                            // Quét thêm thuộc tính nếu Xiaomi MIoT gộp thông số vào attribute của công tắc chính
+                            val attrPower = attrs.optDouble("power", Double.NaN).takeIf { !it.isNaN() }
+                                ?: attrs.optDouble("electrical_power", Double.NaN).takeIf { !it.isNaN() }
+                            if (attrPower != null && detectedPowerWatts == null) {
+                                detectedPowerWatts = attrPower
+                            }
+
+                            val attrVoltage = attrs.optDouble("voltage", Double.NaN).takeIf { !it.isNaN() }
+                                ?: attrs.optDouble("electric_voltage", Double.NaN).takeIf { !it.isNaN() }
+                            if (attrVoltage != null && detectedVoltage == null) {
+                                detectedVoltage = attrVoltage
+                            }
+
+                            val attrCurrent = attrs.optDouble("current", Double.NaN).takeIf { !it.isNaN() }
+                                ?: attrs.optDouble("electrical_current", Double.NaN).takeIf { !it.isNaN() }
+                            if (attrCurrent != null && detectedCurrent == null) {
+                                detectedCurrent = attrCurrent
+                            }
+
+                            val attrLeakage = attrs.optDouble("leakage_current", Double.NaN).takeIf { !it.isNaN() }
+                                ?: attrs.optDouble("loudiandianliu", Double.NaN).takeIf { !it.isNaN() }
+                            if (attrLeakage != null && detectedLeakageCurrentMa == null) {
+                                detectedLeakageCurrentMa = attrLeakage
+                            }
+
+                            val attrTemp = attrs.optDouble("temperature", Double.NaN).takeIf { !it.isNaN() }
+                            if (attrTemp != null && detectedTemperatureC == null && attrTemp in -20.0..100.0) {
+                                detectedTemperatureC = attrTemp
+                            }
+
+                            val attrEnergy = attrs.optDouble("energy", Double.NaN).takeIf { !it.isNaN() }
+                                ?: attrs.optDouble("power_consumption", Double.NaN).takeIf { !it.isNaN() }
+                            if (attrEnergy != null && detectedEnergyKwh == null) {
+                                detectedEnergyKwh = attrEnergy
                             }
                         }
                     }
@@ -1156,6 +1199,13 @@ class HomeAssistantRepositoryImpl(
         var updated = current
         var hasRelevantChange = false
 
+        // Loại bỏ hoàn toàn mọi thực thể từ Xiaomi Home Cloud
+        val isXiaomiHomeCloud = entityId.contains("xiaomi_home") ||
+                entityId.contains("xhome") ||
+                attrs.optString("platform").contains("xiaomi_home", true) ||
+                attrs.optString("integration").contains("xiaomi_home", true)
+        if (isXiaomiHomeCloud) return
+
         // 1. Switch / Valve (Đóng ngắt nguồn Aptomat)
         if (entityId.startsWith("switch.") || entityId.startsWith("valve.")) {
             val isExcluded = entityId.contains("child") || fnLower.contains("child") ||
@@ -1172,6 +1222,43 @@ class HomeAssistantRepositoryImpl(
                     switchEntityId = entityId
                 )
                 hasRelevantChange = true
+
+                // Nếu Xiaomi MIoT cập nhật đồng thời các attributes trên switch Aptomat
+                val attrPower = attrs.optDouble("power", Double.NaN).takeIf { !it.isNaN() }
+                    ?: attrs.optDouble("electrical_power", Double.NaN).takeIf { !it.isNaN() }
+                if (attrPower != null) {
+                    updated = updated.copy(powerWatts = attrPower)
+                    hasRelevantChange = true
+                }
+
+                val attrVoltage = attrs.optDouble("voltage", Double.NaN).takeIf { !it.isNaN() }
+                    ?: attrs.optDouble("electric_voltage", Double.NaN).takeIf { !it.isNaN() }
+                if (attrVoltage != null) {
+                    val normV = if (attrVoltage > 1000.0) attrVoltage / 10.0 else attrVoltage
+                    updated = updated.copy(voltage = normV)
+                    hasRelevantChange = true
+                }
+
+                val attrCurrent = attrs.optDouble("current", Double.NaN).takeIf { !it.isNaN() }
+                    ?: attrs.optDouble("electrical_current", Double.NaN).takeIf { !it.isNaN() }
+                if (attrCurrent != null) {
+                    val normI = if (attrCurrent > 100.0) attrCurrent / 1000.0 else attrCurrent
+                    updated = updated.copy(currentAmps = normI)
+                    hasRelevantChange = true
+                }
+
+                val attrLeakage = attrs.optDouble("leakage_current", Double.NaN).takeIf { !it.isNaN() }
+                    ?: attrs.optDouble("loudiandianliu", Double.NaN).takeIf { !it.isNaN() }
+                if (attrLeakage != null) {
+                    updated = updated.copy(leakageCurrentMa = attrLeakage)
+                    hasRelevantChange = true
+                }
+
+                val attrTemp = attrs.optDouble("temperature", Double.NaN).takeIf { !it.isNaN() }
+                if (attrTemp != null && attrTemp in -20.0..100.0) {
+                    updated = updated.copy(temperatureC = attrTemp)
+                    hasRelevantChange = true
+                }
             }
         }
 
@@ -1344,29 +1431,22 @@ class HomeAssistantRepositoryImpl(
             }
         }
 
-        // 4. Quản lý cập nhật thời gian thực cho Đèn (Chỉ cập nhật cho các thực thể đã xác thực)
-        val isXiaomiHomeCloud = entityId.lowercase().contains("xiaomi_home") ||
-                entityId.lowercase().contains("xhome") ||
-                attrs.optString("platform").contains("xiaomi_home", true) ||
-                attrs.optString("integration").contains("xiaomi_home", true)
+        // 4. Quản lý cập nhật thời gian thực cho Đèn
+        val isKnownLight = _lightsFlow.value.any { it.id == entityId }
+        if (isKnownLight) {
+            val isOn = stateStr.equals("on", true)
+            val rawBrightness = attrs.optInt("brightness", -1)
+            val brightnessVal = if (rawBrightness > 0) (rawBrightness / 255.0f).coerceIn(0.01f, 1.0f) else null
 
-        if (!isXiaomiHomeCloud) {
-            val isKnownLight = _lightsFlow.value.any { it.id == entityId }
-            if (isKnownLight) {
-                val isOn = stateStr.equals("on", true)
-                val rawBrightness = attrs.optInt("brightness", -1)
-                val brightnessVal = if (rawBrightness > 0) (rawBrightness / 255.0f).coerceIn(0.01f, 1.0f) else null
-
-                val currentLights = _lightsFlow.value.toMutableList()
-                val existingIdx = currentLights.indexOfFirst { it.id == entityId }
-                if (existingIdx >= 0) {
-                    val currentItem = currentLights[existingIdx]
-                    currentLights[existingIdx] = currentItem.copy(
-                        isOn = isOn,
-                        brightness = brightnessVal ?: currentItem.brightness
-                    )
-                    _lightsFlow.value = currentLights
-                }
+            val currentLights = _lightsFlow.value.toMutableList()
+            val existingIdx = currentLights.indexOfFirst { it.id == entityId }
+            if (existingIdx >= 0) {
+                val currentItem = currentLights[existingIdx]
+                currentLights[existingIdx] = currentItem.copy(
+                    isOn = isOn,
+                    brightness = brightnessVal ?: currentItem.brightness
+                )
+                _lightsFlow.value = currentLights
             }
         }
 

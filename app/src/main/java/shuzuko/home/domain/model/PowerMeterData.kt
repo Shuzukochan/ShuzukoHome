@@ -9,7 +9,7 @@ data class PowerMeterData(
     val voltage: Double? = null,
     val currentAmps: Double? = null,
     val powerFactor: Double? = null,
-    val leakageCurrentMa: Double? = null,     // Dòng rò chống giật (mA) từ Xiaomi Home (loudiandianliu)
+    val leakageCurrentMa: Double? = null,     // Dòng rò chống giật (mA) từ Xiaomi MIoT (loudiandianliu)
     val temperatureC: Double? = null,          // Nhiệt độ công tơ / aptomat (°C)
     val deviceStatus: String = "An toàn",     // Trạng thái (No Faults / Bình thường)
     val isSwitchOn: Boolean = true,            // Trạng thái cấp điện của aptomat/van điện

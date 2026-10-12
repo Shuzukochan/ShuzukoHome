@@ -163,7 +163,7 @@ fun HomeScreen(
                 )
             }
 
-            // Energy & Power Meter card: Gọn gàng, đầy đủ dữ liệu từ Xiaomi Home
+            // Energy & Power Meter card: Gọn gàng, đầy đủ dữ liệu từ Xiaomi MIoT
             item(span = { GridItemSpan(2) }) {
                 EnergyMeterCard(
                     powerData = powerData,
@@ -395,7 +395,7 @@ fun HomeScreen(
                 },
                 text = {
                     Text(
-                        text = "Bạn có chắc chắn muốn ngắt Aptomat thông minh (Xiaomi Home) không? Toàn bộ các thiết bị dùng điện sau công tơ này sẽ bị ngắt điện ngay lập tức.",
+                        text = "Bạn có chắc chắn muốn ngắt Aptomat thông minh (Xiaomi MIoT) không? Toàn bộ các thiết bị dùng điện sau công tơ này sẽ bị ngắt điện ngay lập tức.",
                         fontSize = 14.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
