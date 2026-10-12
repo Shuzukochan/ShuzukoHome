@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;700;800&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      width: 1024px;
+      height: 500px;
+      overflow: hidden;
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: linear-gradient(135deg, #ffffff 0%, #f8fafc 50%, #f1f5f9 100%);
+      position: relative;
+      color: #0f172a;
+      display: flex;
+    }
+
+    /* Soft Studio Ambient Light */
+    .bg-light-glow {
+      position: absolute;
+      top: -100px;
+      right: 50px;
+      width: 600px;
+      height: 600px;
+      background: radial-gradient(circle, rgba(224, 242, 254, 0.65) 0%, rgba(240, 249, 255, 0.3) 40%, transparent 70%);
+      filter: blur(50px);
+      pointer-events: none;
+    }
+    .bg-soft-warm {
+      position: absolute;
+      bottom: -120px;
+      left: 100px;
+      width: 500px;
+      height: 500px;
+      background: radial-gradient(circle, rgba(241, 245, 249, 0.8) 0%, transparent 65%);
+      filter: blur(40px);
+      pointer-events: none;
+    }
+
+    /* Left Side: Clean & Focused Copy */
+    .left-container {
+      width: 565px;
+      height: 100%;
+      padding: 0 0 0 64px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      z-index: 10;
+      position: relative;
+    }
+
+    .brand-header {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .app-icon {
+      width: 64px;
+      height: 64px;
+      border-radius: 18px;
+      box-shadow: 0 10px 25px -4px rgba(15, 23, 42, 0.12), 0 4px 10px -2px rgba(15, 23, 42, 0.06);
+      border: 1px solid rgba(15, 23, 42, 0.08);
+      background: #ffffff;
+      display: block;
+    }
+
+    .brand-text {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .brand-title {
+      font-size: 38px;
+      font-weight: 800;
+      letter-spacing: -1px;
+      line-height: 1.1;
+      color: #0f172a;
+    }
+
+    .brand-badge {
+      display: inline-block;
+      font-size: 13px;
+      font-weight: 700;
+      color: #0284c7;
+      letter-spacing: 0.3px;
+      margin-top: 4px;
+    }
+
+    .tagline {
+      font-size: 25px;
+      font-weight: 700;
+      line-height: 1.35;
+      color: #1e293b;
+      letter-spacing: -0.6px;
+      margin-bottom: 14px;
+      max-width: 485px;
+    }
+
+    .description {
+      font-size: 15.5px;
+      line-height: 1.6;
+      color: #64748b;
+      max-width: 460px;
+      font-weight: 500;
+    }
+
+    /* Right Side: Phone Mockup */
+    .right-container {
+      flex: 1;
+      height: 100%;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 10;
+      padding-right: 40px;
+    }
+
+    .phone-wrapper {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .phone-chassis {
+      width: 216px;
+      height: 472px;
+      background: linear-gradient(155deg, #1e293b 0%, #0f172a 100%);
+      border-radius: 38px;
+      padding: 7px;
+      box-shadow: 
+        0 28px 50px -12px rgba(15, 23, 42, 0.28),
+        0 12px 24px -8px rgba(15, 23, 42, 0.15),
+        0 0 0 1px rgba(15, 23, 42, 0.08);
+      position: relative;
+    }
+
+    .phone-speaker {
+      position: absolute;
+      top: 3px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 42px;
+      height: 2.5px;
+      background: #334155;
+      border-radius: 3px;
+      z-index: 10;
+    }
+
+    .phone-screen {
+      width: 202px;
+      height: 458px;
+      border-radius: 31px;
+      overflow: hidden;
+      position: relative;
+      background: #0b0f19;
+      display: flex;
+    }
+
+    .screen-img {
+      width: 100%;
+      height: 100%;
+      object-fit: fill;
+      display: block;
+    }
+
+    .camera-punch {
+      position: absolute;
+      top: 13px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 7.5px;
+      height: 7.5px;
+      border-radius: 50%;
+      background: #000;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      z-index: 10;
+    }
+
+    .screen-glare {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: linear-gradient(
+        130deg,
+        rgba(255, 255, 255, 0.14) 0%,
+        rgba(255, 255, 255, 0.03) 30%,
+        transparent 55%
+      );
+      pointer-events: none;
+      z-index: 5;
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-light-glow"></div>
+  <div class="bg-soft-warm"></div>
+
+  <!-- Left Side: Clean, Focused on Home Assistant Device Communication -->
+  <div class="left-container">
+    <div class="brand-header">
+      <img src="app-icon-512.png" class="app-icon" alt="Shuzuko Home">
+      <div class="brand-text">
+        <div class="brand-title">Shuzuko Home</div>
+        <div class="brand-badge">Kết Nối & Điều Khiển Nhà Thông Minh</div>
+      </div>
+    </div>
+
+    <div class="tagline">
+      Giao tiếp và quản lý thiết bị trong nhà qua Home Assistant
+    </div>
+
+    <div class="description">
+      Đồng bộ thời gian thực, giúp bạn dễ dàng theo dõi trạng thái và điều khiển các thiết bị trong ngôi nhà của mình mọi lúc, mọi nơi.
+    </div>
+  </div>
+
+  <!-- Right Side: Phone Mockup with Real Screenshot -->
+  <div class="right-container">
+    <div class="phone-wrapper">
+      <div class="phone-chassis">
+        <div class="phone-speaker"></div>
+        <div class="phone-screen">
+          <div class="camera-punch"></div>
+          <img src="screenshot_real.png" class="screen-img" alt="Screenshot App">
+          <div class="screen-glare"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

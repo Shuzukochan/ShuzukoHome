@@ -1,0 +1,778 @@
+package shuzuko.home.data.repository
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONArray
+import org.json.JSONObject
+import shuzuko.home.data.local.PreferencesManager
+import shuzuko.home.domain.model.HaEntity
+import shuzuko.home.domain.model.HomeAssistantConfig
+import shuzuko.home.domain.model.PowerMeterData
+import shuzuko.home.domain.repository.HomeAssistantRepository
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+class HomeAssistantRepositoryImpl(
+    private val preferencesManager: PreferencesManager,
+    private val client: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .writeTimeout(15, TimeUnit.SECONDS)
+        .pingInterval(30, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .build()
+) : HomeAssistantRepository {
+
+    private val repoScope = CoroutineScope(Dispatchers.IO + Job())
+    private var webSocket: WebSocket? = null
+    private var isRealtimeActive = false
+    private var reconnectJob: Job? = null
+
+    private val _configFlow = MutableStateFlow<HomeAssistantConfig?>(null)
+    override val configFlow: StateFlow<HomeAssistantConfig?> = _configFlow.asStateFlow()
+
+    private val _powerMeterDataFlow = MutableStateFlow<PowerMeterData?>(null)
+    override val powerMeterDataFlow: StateFlow<PowerMeterData?> = _powerMeterDataFlow.asStateFlow()
+
+    init {
+        _configFlow.value = preferencesManager.haConfigFlow.value
+    }
+
+    private fun normalizeUrl(rawUrl: String): String {
+        var clean = rawUrl.trim().trimEnd('/')
+        if (!clean.startsWith("http://") && !clean.startsWith("https://")) {
+            clean = "https://$clean"
+        }
+        return clean
+    }
+
+    override suspend fun testConnection(serverUrl: String, accessToken: String): Result<HomeAssistantConfig> =
+        withContext(Dispatchers.IO) {
+            try {
+                val cleanUrl = normalizeUrl(serverUrl)
+                val cleanToken = accessToken.trim()
+
+                if (cleanToken.length < 10) {
+                    return@withContext Result.failure(IllegalArgumentException("Token quá ngắn hoặc không hợp lệ"))
+                }
+
+                val request = Request.Builder()
+                    .url("$cleanUrl/api/config")
+                    .header("Authorization", "Bearer $cleanToken")
+                    .header("Content-Type", "application/json")
+                    .get()
+                    .build()
+
+                client.newCall(request).execute().use { response ->
+                    when (response.code) {
+                        200 -> {
+                            val body = response.body?.string().orEmpty()
+                            val json = JSONObject(body)
+                            val version = json.optString("version", "2026.x")
+                            val locationName = json.optString("location_name", "Nhà thông minh")
+
+                            val config = HomeAssistantConfig(
+                                serverUrl = cleanUrl,
+                                accessToken = cleanToken,
+                                isConnected = true,
+                                serverVersion = "Core $version ($locationName)"
+                            )
+                            Result.success(config)
+                        }
+                        401 -> Result.failure(IllegalStateException("Token không chính xác hoặc đã hết hạn trên Home Assistant (Mã 401)"))
+                        403 -> Result.failure(IllegalStateException("Quyền truy cập bị từ chối trên Home Assistant (Mã 403)"))
+                        404 -> Result.failure(IllegalStateException("Không tìm thấy REST API tại địa chỉ này (Mã 404). Hãy kiểm tra lại URL tunnel."))
+                        502, 503, 504 -> Result.failure(IllegalStateException("Máy chủ tunnel Raspberry Pi phản hồi mã ${response.code}. Tunnel có thể chưa được kích hoạt hoặc Raspberry Pi đang offline."))
+                        else -> Result.failure(IllegalStateException("Máy chủ phản hồi mã lỗi: ${response.code}"))
+                    }
+                }
+            } catch (e: Exception) {
+                val message = when {
+                    e.message?.contains("Unable to resolve host", ignoreCase = true) == true ->
+                        "Không tìm thấy tên miền Tunnel. Vui lòng kiểm tra lại URL của bạn."
+                    e.message?.contains("Failed to connect", ignoreCase = true) == true ->
+                        "Không thể kết nối đến Raspberry Pi. Hãy đảm bảo tunnel đang chạy và máy tính có kết nối mạng."
+                    e.message?.contains("timeout", ignoreCase = true) == true ->
+                        "Hết thời gian chờ phản hồi từ Raspberry Pi (Timeout)."
+                    else -> e.localizedMessage ?: "Lỗi kết nối Home Assistant"
+                }
+                Result.failure(Exception(message, e))
+            }
+        }
+
+    override suspend fun saveConfig(config: HomeAssistantConfig) {
+        preferencesManager.saveHaConfig(config)
+        _configFlow.value = config
+        if (config.isConnected && isRealtimeActive) {
+            connectWebSocket()
+        }
+    }
+
+    override suspend fun disconnect() {
+        stopRealtimeStream()
+        preferencesManager.clearHaConfig()
+        _configFlow.value = null
+        _powerMeterDataFlow.value = null
+    }
+
+    override suspend fun fetchPowerMeterData(): Result<PowerMeterData> = withContext(Dispatchers.IO) {
+        val config = _configFlow.value ?: preferencesManager.haConfigFlow.value
+        if (config == null || !config.isConnected || config.serverUrl.isBlank() || config.accessToken.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Chưa cấu hình kết nối Home Assistant"))
+        }
+
+        try {
+            val request = Request.Builder()
+                .url("${config.serverUrl}/api/states")
+                .header("Authorization", "Bearer ${config.accessToken}")
+                .header("Content-Type", "application/json")
+                .get()
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(IllegalStateException("Lỗi tải states từ Home Assistant: ${response.code}"))
+                }
+
+                val body = response.body?.string().orEmpty()
+                val jsonArray = JSONArray(body)
+
+                var detectedPowerWatts: Double? = null
+                var detectedEnergyKwh: Double? = null
+                var detectedVoltage: Double? = null
+                var detectedCurrent: Double? = null
+                var detectedPowerFactor: Double? = null
+                var detectedLeakageCurrentMa: Double? = null
+                var detectedTemperatureC: Double? = null
+                var detectedDeviceStatus: String = "An toàn"
+                var detectedSwitchEntityId: String? = null
+                var detectedIsSwitchOn: Boolean = true
+                var sensorFriendlyName: String = "Công tơ điện Xiaomi (sanmei)"
+
+                for (i in 0 until jsonArray.length()) {
+                    val entity = jsonArray.optJSONObject(i) ?: continue
+                    val entityId = entity.optString("entity_id", "").lowercase()
+                    val stateStr = entity.optString("state", "")
+                    val stateNum = stateStr.toDoubleOrNull()
+                    val attrs = entity.optJSONObject("attributes") ?: JSONObject()
+                    val unit = attrs.optString("unit_of_measurement", "").trim()
+                    val deviceClass = attrs.optString("device_class", "").lowercase()
+                    val friendlyName = attrs.optString("friendly_name", "")
+                    val fnLower = friendlyName.lowercase()
+
+                    // Kiểm tra công tắc/aptomat đóng ngắt nguồn điện (Switch/Valve)
+                    if (entityId.startsWith("switch.") || entityId.startsWith("valve.")) {
+                        val isExcluded = entityId.contains("child") || fnLower.contains("child") ||
+                                entityId.contains("buzzer") || fnLower.contains("buzzer") ||
+                                entityId.contains("display") || fnLower.contains("display") ||
+                                entityId.contains("alarm") || fnLower.contains("alarm") ||
+                                entityId.contains("setting") || fnLower.contains("setting") ||
+                                entityId.contains("leakage_prot") || fnLower.contains("leakage protection") ||
+                                entityId.contains("self_test") || fnLower.contains("self-test")
+
+                        if (!isExcluded) {
+                            if (entityId.contains("valve_switch") || fnLower.contains("valve switch")) {
+                                detectedSwitchEntityId = entity.optString("entity_id", "")
+                                detectedIsSwitchOn = stateStr.equals("on", ignoreCase = true) || stateStr.equals("open", ignoreCase = true)
+                            } else if (entityId.contains("switch_state") || fnLower.contains("switch state")) {
+                                if (detectedSwitchEntityId == null) {
+                                    detectedSwitchEntityId = entity.optString("entity_id", "")
+                                    detectedIsSwitchOn = stateStr.equals("on", ignoreCase = true) || stateStr.equals("open", ignoreCase = true)
+                                }
+                            } else if (detectedSwitchEntityId == null && (entityId.contains("valve") || entityId.contains("switch"))) {
+                                detectedSwitchEntityId = entity.optString("entity_id", "")
+                                detectedIsSwitchOn = stateStr.equals("on", ignoreCase = true) || stateStr.equals("open", ignoreCase = true)
+                            }
+                        }
+                    }
+
+                    // Kiểm tra trạng thái thiết bị (No Faults)
+                    val isFaultEntity = (entityId.contains("fault") || fnLower.contains("fault") ||
+                            fnLower.contains("device ...") || entityId.contains("valve_device")) &&
+                            !entityId.contains("alarm") && !fnLower.contains("alarm") && !entityId.contains("setting")
+                    if (isFaultEntity) {
+                        detectedDeviceStatus = when {
+                            stateStr.contains("no fault", ignoreCase = true) -> "An toàn (No Faults)"
+                            stateStr.equals("normal", ignoreCase = true) -> "Bình thường"
+                            stateStr.isNotBlank() && stateStr != "unavailable" && stateStr != "unknown" -> stateStr
+                            else -> "An toàn"
+                        }
+                    }
+
+                    // Bỏ qua các entity điều khiển/cài đặt (number, select, input_number...)
+                    // Chỉ xử lý các entity thuộc domain 'sensor.' cho các phép đo thông số
+                    if (!entityId.startsWith("sensor.")) continue
+
+                    // Bỏ qua các sensor không có số đo
+                    if (stateNum == null) continue
+
+                    // Bỏ qua tất cả các entity liên quan đến ngưỡng cài đặt, cảnh báo
+                    val isSettingOrAlarm = entityId.contains("alarm") || fnLower.contains("alarm") ||
+                            entityId.contains("setting") || fnLower.contains("setting") ||
+                            entityId.contains("threshold") || fnLower.contains("threshold") ||
+                            entityId.contains("_set") || fnLower.contains("_set") ||
+                            entityId.contains("limit") || fnLower.contains("limit")
+                    if (isSettingOrAlarm) continue
+
+                    // 1. Nhận diện công suất tức thời (Power: W hoặc kW - e.g. Power Consumption Electrical Power: 139 W)
+                    val isPowerUnit = unit.equals("W", ignoreCase = true) || unit.equals("kW", ignoreCase = true)
+                    val isPowerClass = deviceClass == "power"
+                    val isPowerName = (entityId.contains("electrical_power") || fnLower.contains("electrical power") ||
+                            entityId.contains("cong_suat") || fnLower.contains("công suất") || entityId.contains("active_power"))
+                    val isExcludedFromPower = unit.equals("kWh", ignoreCase = true) || unit.equals("Wh", ignoreCase = true) ||
+                            unit.equals("V", ignoreCase = true) || unit.equals("A", ignoreCase = true) ||
+                            unit.equals("mA", ignoreCase = true) || unit.equals("°c", ignoreCase = true) || unit.equals("c", ignoreCase = true)
+
+                    if (!isExcludedFromPower && detectedPowerWatts == null) {
+                        if (isPowerUnit || isPowerClass || isPowerName) {
+                            val watts = if (unit.equals("kW", ignoreCase = true)) stateNum * 1000.0 else stateNum
+                            if (watts >= 0) {
+                                detectedPowerWatts = watts
+                                if (friendlyName.isNotBlank()) {
+                                    sensorFriendlyName = friendlyName
+                                }
+                            }
+                        }
+                    }
+
+                    // 2. Nhận diện tổng điện năng tiêu thụ (Energy: kWh hoặc Wh - e.g. Power Consumption Power Consumption: 954.66 kWh)
+                    val isEnergyUnit = unit.equals("kWh", ignoreCase = true) || unit.equals("Wh", ignoreCase = true)
+                    val isEnergyClass = deviceClass == "energy"
+                    val isEnergyName = (entityId.contains("power_consumption_power_consumption") || fnLower.contains("power consumption power consumption") ||
+                            entityId.contains("total_energy") || entityId.contains("dien_nang"))
+                    val isExcludedFromEnergy = unit.equals("W", ignoreCase = true) || unit.equals("kW", ignoreCase = true) ||
+                            unit.equals("V", ignoreCase = true) || unit.equals("A", ignoreCase = true) ||
+                            unit.equals("mA", ignoreCase = true) || unit.equals("°c", ignoreCase = true) || unit.equals("c", ignoreCase = true)
+
+                    if (!isExcludedFromEnergy && detectedEnergyKwh == null) {
+                        if (isEnergyUnit || isEnergyClass || isEnergyName || (entityId.contains("power_consumption") && !entityId.contains("power_consumption_electrical_power"))) {
+                            val kwh = if (unit.equals("Wh", ignoreCase = true)) stateNum / 1000.0 else stateNum
+                            if (kwh >= 0) {
+                                detectedEnergyKwh = kwh
+                            }
+                        }
+                    }
+
+                    // 3. Nhận diện điện áp (Voltage: V - e.g. Power Consumption Voltage: 226.6 V)
+                    val isVoltageUnit = unit.equals("V", ignoreCase = true)
+                    val isVoltageClass = deviceClass == "voltage"
+                    val isVoltageName = (entityId.contains("voltage") || fnLower.contains("voltage") || entityId.contains("dien_ap"))
+                    val isExcludedFromVoltage = unit.equals("W", ignoreCase = true) || unit.equals("A", ignoreCase = true) ||
+                            unit.equals("mA", ignoreCase = true) || unit.equals("kWh", ignoreCase = true)
+
+                    if (!isExcludedFromVoltage && detectedVoltage == null) {
+                        if (isVoltageUnit || isVoltageClass || isVoltageName) {
+                            detectedVoltage = stateNum
+                        }
+                    }
+
+                    // 4. Nhận diện dòng điện tải (Current: A - e.g. Power Consumption Electrical Current: 0.65 A)
+                    val isCurrentUnit = unit.equals("A", ignoreCase = true)
+                    val isCurrentClass = deviceClass == "current"
+                    val isCurrentName = (entityId.contains("electrical_current") || fnLower.contains("electrical current") ||
+                            entityId.contains("current") || fnLower.contains("current") || entityId.contains("dong_dien"))
+                    val isExcludedFromCurrent = unit.equals("mA", ignoreCase = true) || unit.equals("W", ignoreCase = true) ||
+                            unit.equals("V", ignoreCase = true) || unit.equals("kWh", ignoreCase = true) ||
+                            entityId.contains("loudian") || fnLower.contains("loudian") ||
+                            entityId.contains("leakage") || fnLower.contains("leakage")
+
+                    if (!isExcludedFromCurrent && detectedCurrent == null) {
+                        if (isCurrentUnit || isCurrentClass || isCurrentName) {
+                            detectedCurrent = stateNum
+                        }
+                    }
+
+                    // 5. Nhận diện dòng rò chống giật (Leakage Current: mA - e.g. * user-defined loudiandianliu: 0 mA)
+                    val isLeakageUnit = unit.equals("mA", ignoreCase = true)
+                    val isLeakageName = entityId.contains("loudian") || fnLower.contains("loudian") ||
+                            entityId.contains("leakage") || fnLower.contains("leakage")
+
+                    if (detectedLeakageCurrentMa == null) {
+                        if (isLeakageUnit || isLeakageName) {
+                            detectedLeakageCurrentMa = stateNum
+                        }
+                    }
+
+                    // 6. Nhận diện nhiệt độ công tơ/aptomat (Temperature: °C - e.g. * user-defined temperature: 56 °C)
+                    val isSpecificBreakerTemp = entityId.contains("user_defined_temperature") || fnLower.contains("user-defined temperature") ||
+                            (entityId.contains("sanmei") && (entityId.contains("temperature") || fnLower.contains("temperature")))
+                    val isTempUnit = unit.equals("°c", ignoreCase = true) || unit.equals("c", ignoreCase = true)
+                    val isTempClass = deviceClass == "temperature"
+                    val isTempName = entityId.contains("temperature") || fnLower.contains("temperature") || entityId.contains("nhiet_do")
+
+                    if (isSpecificBreakerTemp) {
+                        // Ưu tiên cảm biến nhiệt độ thực tế của chính aptomat Xiaomi Sanmei S1 (56 °C)
+                        detectedTemperatureC = stateNum
+                    } else if (detectedTemperatureC == null && (isTempUnit || isTempClass || isTempName)) {
+                        // Chỉ nhận nhiệt độ nếu nằm trong dải nhiệt độ vận hành bình thường của aptomat (-20°C đến 100°C)
+                        if (stateNum in -20.0..100.0) {
+                            detectedTemperatureC = stateNum
+                        }
+                    }
+
+                    // 7. Hệ số công suất (Power factor)
+                    if ((deviceClass == "power_factor" || entityId.contains("power_factor") || entityId.contains("he_so")) && detectedPowerFactor == null) {
+                        detectedPowerFactor = stateNum
+                    }
+                }
+
+                val finalPowerWatts = detectedPowerWatts ?: 0.0
+                val finalEnergyKwh = detectedEnergyKwh ?: 0.0
+                val estimatedCost = calculateEstimatedElectricCost(finalEnergyKwh)
+
+                // Chuẩn hóa điện áp nếu cảm biến trả về giá trị dV (ví dụ 2271 -> 227.1 V)
+                val normalizedVoltage = when {
+                    detectedVoltage == null -> null
+                    detectedVoltage > 1000.0 -> detectedVoltage / 10.0
+                    else -> detectedVoltage
+                }
+
+                // Chuẩn hóa dòng điện (ví dụ 99.00 -> 0.99 A) khớp với công suất thật
+                val normalizedCurrent = when {
+                    detectedCurrent == null -> null
+                    finalPowerWatts > 0 && normalizedVoltage != null && (detectedCurrent * normalizedVoltage > finalPowerWatts * 5) -> {
+                        val ratio = (detectedCurrent * normalizedVoltage) / finalPowerWatts
+                        when {
+                            ratio in 70.0..130.0 -> detectedCurrent / 100.0
+                            ratio in 700.0..1300.0 -> detectedCurrent / 1000.0
+                            ratio in 7.0..13.0 -> detectedCurrent / 10.0
+                            else -> detectedCurrent
+                        }
+                    }
+                    detectedCurrent > 100.0 -> detectedCurrent / 1000.0
+                    else -> detectedCurrent
+                }
+
+                val sdf = SimpleDateFormat("HH:mm:ss dd/MM", Locale.getDefault())
+                val updatedTime = sdf.format(Date())
+
+                val result = PowerMeterData(
+                    powerWatts = finalPowerWatts,
+                    dailyKwh = finalEnergyKwh,
+                    voltage = normalizedVoltage,
+                    currentAmps = normalizedCurrent,
+                    powerFactor = detectedPowerFactor,
+                    leakageCurrentMa = detectedLeakageCurrentMa,
+                    temperatureC = detectedTemperatureC,
+                    deviceStatus = detectedDeviceStatus,
+                    isSwitchOn = detectedIsSwitchOn,
+                    switchEntityId = detectedSwitchEntityId,
+                    estimatedCostVnd = estimatedCost,
+                    powerEntityName = sensorFriendlyName,
+                    lastUpdated = updatedTime
+                )
+
+                _powerMeterDataFlow.value = result
+                Result.success(result)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun toggleSwitch(entityId: String, turnOn: Boolean): Result<Boolean> = withContext(Dispatchers.IO) {
+        val config = _configFlow.value ?: preferencesManager.haConfigFlow.value
+        if (config == null || !config.isConnected) {
+            return@withContext Result.failure(IllegalStateException("Chưa kết nối Home Assistant"))
+        }
+
+        try {
+            val domain = if (entityId.startsWith("valve.")) "valve" else "switch"
+            val service = if (turnOn) {
+                if (domain == "valve") "open_valve" else "turn_on"
+            } else {
+                if (domain == "valve") "close_valve" else "turn_off"
+            }
+
+            val jsonBody = JSONObject().apply {
+                put("entity_id", entityId)
+            }
+            val requestBody = jsonBody.toString().toRequestBody("application/json".toMediaType())
+
+            val request = Request.Builder()
+                .url("${config.serverUrl}/api/services/$domain/$service")
+                .header("Authorization", "Bearer ${config.accessToken}")
+                .post(requestBody)
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                if (response.isSuccessful) {
+                    fetchPowerMeterData()
+                    Result.success(true)
+                } else {
+                    Result.failure(IllegalStateException("Lỗi điều khiển: ${response.code}"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun fetchAllEntities(): Result<List<HaEntity>> = withContext(Dispatchers.IO) {
+        val config = _configFlow.value ?: preferencesManager.haConfigFlow.value
+        if (config == null || !config.isConnected) {
+            return@withContext Result.failure(IllegalStateException("Chưa kết nối Home Assistant"))
+        }
+
+        try {
+            val request = Request.Builder()
+                .url("${config.serverUrl}/api/states")
+                .header("Authorization", "Bearer ${config.accessToken}")
+                .header("Content-Type", "application/json")
+                .get()
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(IllegalStateException("Lỗi API states: ${response.code}"))
+                }
+                val body = response.body?.string().orEmpty()
+                val jsonArray = JSONArray(body)
+                val list = ArrayList<HaEntity>()
+
+                for (i in 0 until jsonArray.length()) {
+                    val obj = jsonArray.optJSONObject(i) ?: continue
+                    val entityId = obj.optString("entity_id", "")
+                    val state = obj.optString("state", "")
+                    val attrs = obj.optJSONObject("attributes") ?: JSONObject()
+                    val friendlyName = attrs.optString("friendly_name", entityId)
+                    val unit = attrs.optString("unit_of_measurement").takeIf { it.isNotBlank() }
+                    val devClass = attrs.optString("device_class").takeIf { it.isNotBlank() }
+
+                    list.add(
+                        HaEntity(
+                            entityId = entityId,
+                            state = state,
+                            friendlyName = friendlyName,
+                            unitOfMeasurement = unit,
+                            deviceClass = devClass
+                        )
+                    )
+                }
+                Result.success(list)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private fun calculateEstimatedElectricCost(kwh: Double): Long {
+        if (kwh <= 0.0) return 0L
+        var remaining = kwh
+        var cost = 0.0
+
+        val b1 = minOf(remaining, 50.0)
+        cost += b1 * 1893.0
+        remaining -= b1
+
+        if (remaining > 0) {
+            val b2 = minOf(remaining, 50.0)
+            cost += b2 * 1956.0
+            remaining -= b2
+        }
+
+        if (remaining > 0) {
+            val b3 = minOf(remaining, 100.0)
+            cost += b3 * 2271.0
+            remaining -= b3
+        }
+
+        if (remaining > 0) {
+            val b4 = minOf(remaining, 100.0)
+            cost += b4 * 2860.0
+            remaining -= b4
+        }
+
+        if (remaining > 0) {
+            val b5 = minOf(remaining, 100.0)
+            cost += b5 * 3197.0
+            remaining -= b5
+        }
+
+        if (remaining > 0) {
+            cost += remaining * 3302.0
+        }
+
+        val totalWithVat = cost * 1.08
+        return totalWithVat.toLong()
+    }
+
+    override fun startRealtimeStream() {
+        isRealtimeActive = true
+        connectWebSocket()
+    }
+
+    override fun stopRealtimeStream() {
+        isRealtimeActive = false
+        reconnectJob?.cancel()
+        reconnectJob = null
+        try {
+            webSocket?.close(1000, "App closed")
+        } catch (_: Exception) {}
+        webSocket = null
+    }
+
+    private fun getWebSocketUrl(rawUrl: String): String {
+        val clean = normalizeUrl(rawUrl)
+        return when {
+            clean.startsWith("https://", ignoreCase = true) -> "wss://" + clean.substring(8) + "/api/websocket"
+            clean.startsWith("http://", ignoreCase = true) -> "ws://" + clean.substring(7) + "/api/websocket"
+            else -> "wss://$clean/api/websocket"
+        }
+    }
+
+    @Synchronized
+    private fun connectWebSocket() {
+        if (!isRealtimeActive) return
+        val config = _configFlow.value ?: preferencesManager.haConfigFlow.value ?: return
+        if (!config.isConnected || config.serverUrl.isBlank() || config.accessToken.isBlank()) return
+
+        if (webSocket != null) return
+
+        val wsUrl = getWebSocketUrl(config.serverUrl)
+        val request = Request.Builder()
+            .url(wsUrl)
+            .build()
+
+        webSocket = client.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                // Kết nối WebSocket mở thành công, chờ auth_required
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                try {
+                    val json = JSONObject(text)
+                    val type = json.optString("type")
+
+                    when (type) {
+                        "auth_required" -> {
+                            val authPayload = JSONObject().apply {
+                                put("type", "auth")
+                                put("access_token", config.accessToken)
+                            }
+                            webSocket.send(authPayload.toString())
+                        }
+                        "auth_ok" -> {
+                            // Đăng ký nhận sự kiện state_changed ngay khi xác thực thành công
+                            val subPayload = JSONObject().apply {
+                                put("id", 1)
+                                put("type", "subscribe_events")
+                                put("event_type", "state_changed")
+                            }
+                            webSocket.send(subPayload.toString())
+
+                            // Tải dữ liệu ban đầu
+                            repoScope.launch {
+                                fetchPowerMeterData()
+                            }
+                        }
+                        "event" -> {
+                            val eventObj = json.optJSONObject("event") ?: return
+                            val eventType = eventObj.optString("event_type")
+                            if (eventType == "state_changed") {
+                                val data = eventObj.optJSONObject("data") ?: return
+                                val newState = data.optJSONObject("new_state") ?: return
+                                handleRealtimeStateChanged(newState)
+                            }
+                        }
+                    }
+                } catch (_: Exception) {}
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                this@HomeAssistantRepositoryImpl.webSocket = null
+                scheduleReconnect()
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                this@HomeAssistantRepositoryImpl.webSocket = null
+                scheduleReconnect()
+            }
+        })
+    }
+
+    private fun scheduleReconnect() {
+        if (!isRealtimeActive) return
+        reconnectJob?.cancel()
+        reconnectJob = repoScope.launch {
+            delay(5000L)
+            if (isRealtimeActive && webSocket == null) {
+                connectWebSocket()
+            }
+        }
+    }
+
+    private fun handleRealtimeStateChanged(newState: JSONObject) {
+        val entityId = newState.optString("entity_id", "").lowercase()
+        val stateStr = newState.optString("state", "")
+        val stateNum = stateStr.toDoubleOrNull()
+        val attrs = newState.optJSONObject("attributes") ?: JSONObject()
+        val unit = attrs.optString("unit_of_measurement", "").trim()
+        val deviceClass = attrs.optString("device_class", "").lowercase()
+        val friendlyName = attrs.optString("friendly_name", "")
+        val fnLower = friendlyName.lowercase()
+
+        val current = _powerMeterDataFlow.value ?: PowerMeterData()
+        var updated = current
+        var hasRelevantChange = false
+
+        // 1. Switch / Valve (Đóng ngắt nguồn Aptomat)
+        if (entityId.startsWith("switch.") || entityId.startsWith("valve.")) {
+            val isExcluded = entityId.contains("child") || fnLower.contains("child") ||
+                    entityId.contains("buzzer") || fnLower.contains("buzzer") ||
+                    entityId.contains("display") || fnLower.contains("display") ||
+                    entityId.contains("alarm") || fnLower.contains("alarm") ||
+                    entityId.contains("setting") || fnLower.contains("setting") ||
+                    entityId.contains("leakage_prot") || fnLower.contains("leakage protection")
+
+            if (!isExcluded) {
+                val isOn = stateStr.equals("on", true) || stateStr.equals("open", true)
+                updated = updated.copy(
+                    isSwitchOn = isOn,
+                    switchEntityId = entityId
+                )
+                hasRelevantChange = true
+            }
+        }
+
+        // 2. Trạng thái thiết bị (No Faults)
+        val isFaultEntity = (entityId.contains("fault") || fnLower.contains("fault") ||
+                fnLower.contains("device ...") || entityId.contains("valve_device")) &&
+                !entityId.contains("alarm") && !fnLower.contains("alarm") && !entityId.contains("setting")
+        if (isFaultEntity) {
+            val status = when {
+                stateStr.contains("no fault", true) -> "An toàn (No Faults)"
+                stateStr.equals("normal", true) -> "Bình thường"
+                stateStr.isNotBlank() && stateStr != "unavailable" && stateStr != "unknown" -> stateStr
+                else -> "An toàn"
+            }
+            updated = updated.copy(deviceStatus = status)
+            hasRelevantChange = true
+        }
+
+        // 3. Đo lường thông số (Sensor)
+        if (entityId.startsWith("sensor.") && stateNum != null) {
+            val isSettingOrAlarm = entityId.contains("alarm") || fnLower.contains("alarm") ||
+                    entityId.contains("setting") || fnLower.contains("setting") ||
+                    entityId.contains("threshold") || fnLower.contains("threshold") ||
+                    entityId.contains("_set") || fnLower.contains("_set") ||
+                    entityId.contains("limit") || fnLower.contains("limit")
+
+            if (!isSettingOrAlarm) {
+                // Power (W)
+                val isPowerUnit = unit.equals("W", true) || unit.equals("kW", true)
+                val isPowerClass = deviceClass == "power"
+                val isPowerName = entityId.contains("electrical_power") || fnLower.contains("electrical power") ||
+                        entityId.contains("cong_suat") || fnLower.contains("công suất") || entityId.contains("active_power")
+                val isExcludedFromPower = unit.equals("kWh", true) || unit.equals("Wh", true) ||
+                        unit.equals("V", true) || unit.equals("A", true) || unit.equals("mA", true) ||
+                        unit.equals("°c", true) || unit.equals("c", true)
+
+                if (!isExcludedFromPower && (isPowerUnit || isPowerClass || isPowerName)) {
+                    val watts = if (unit.equals("kW", true)) stateNum * 1000.0 else stateNum
+                    if (watts >= 0) {
+                        updated = updated.copy(
+                            powerWatts = watts,
+                            powerEntityName = if (friendlyName.isNotBlank()) friendlyName else updated.powerEntityName
+                        )
+                        hasRelevantChange = true
+                    }
+                }
+
+                // Energy (kWh)
+                val isEnergyUnit = unit.equals("kWh", true) || unit.equals("Wh", true)
+                val isEnergyClass = deviceClass == "energy"
+                val isEnergyName = entityId.contains("power_consumption_power_consumption") || fnLower.contains("power consumption power consumption") ||
+                        entityId.contains("total_energy") || entityId.contains("dien_nang")
+                val isExcludedFromEnergy = unit.equals("W", true) || unit.equals("kW", true) ||
+                        unit.equals("V", true) || unit.equals("A", true) || unit.equals("mA", true) ||
+                        unit.equals("°c", true) || unit.equals("c", true)
+
+                if (!isExcludedFromEnergy && (isEnergyUnit || isEnergyClass || isEnergyName || (entityId.contains("power_consumption") && !entityId.contains("power_consumption_electrical_power")))) {
+                    val kwh = if (unit.equals("Wh", true)) stateNum / 1000.0 else stateNum
+                    if (kwh >= 0) {
+                        updated = updated.copy(
+                            dailyKwh = kwh,
+                            estimatedCostVnd = calculateEstimatedElectricCost(kwh)
+                        )
+                        hasRelevantChange = true
+                    }
+                }
+
+                // Voltage (V)
+                val isVoltageUnit = unit.equals("V", true)
+                val isVoltageClass = deviceClass == "voltage"
+                val isVoltageName = entityId.contains("voltage") || fnLower.contains("voltage") || entityId.contains("dien_ap")
+                val isExcludedFromVoltage = unit.equals("W", true) || unit.equals("A", true) || unit.equals("mA", true) || unit.equals("kWh", true)
+
+                if (!isExcludedFromVoltage && (isVoltageUnit || isVoltageClass || isVoltageName)) {
+                    val normalizedV = if (stateNum > 1000.0) stateNum / 10.0 else stateNum
+                    updated = updated.copy(voltage = normalizedV)
+                    hasRelevantChange = true
+                }
+
+                // Current (A)
+                val isCurrentUnit = unit.equals("A", true)
+                val isCurrentClass = deviceClass == "current"
+                val isCurrentName = entityId.contains("electrical_current") || fnLower.contains("electrical current") ||
+                        entityId.contains("current") || fnLower.contains("current") || entityId.contains("dong_dien")
+                val isExcludedFromCurrent = unit.equals("mA", true) || unit.equals("W", true) || unit.equals("V", true) || unit.equals("kWh", true) ||
+                        entityId.contains("loudian") || fnLower.contains("loudian") || entityId.contains("leakage") || fnLower.contains("leakage")
+
+                if (!isExcludedFromCurrent && (isCurrentUnit || isCurrentClass || isCurrentName)) {
+                    val normalizedI = if (stateNum > 100.0) stateNum / 1000.0 else stateNum
+                    updated = updated.copy(currentAmps = normalizedI)
+                    hasRelevantChange = true
+                }
+
+                // Leakage Current (loudiandianliu)
+                val isLeakageUnit = unit.equals("mA", true)
+                val isLeakageName = entityId.contains("loudian") || fnLower.contains("loudian") ||
+                        entityId.contains("leakage") || fnLower.contains("leakage")
+                if (isLeakageUnit || isLeakageName) {
+                    updated = updated.copy(leakageCurrentMa = stateNum)
+                    hasRelevantChange = true
+                }
+
+                // Temperature
+                val isSpecificBreakerTemp = entityId.contains("user_defined_temperature") || fnLower.contains("user-defined temperature") ||
+                        (entityId.contains("sanmei") && (entityId.contains("temperature") || fnLower.contains("temperature")))
+                val isTempUnit = unit.equals("°c", true) || unit.equals("c", true)
+                val isTempClass = deviceClass == "temperature"
+                val isTempName = entityId.contains("temperature") || fnLower.contains("temperature") || entityId.contains("nhiet_do")
+
+                if (isSpecificBreakerTemp) {
+                    updated = updated.copy(temperatureC = stateNum)
+                    hasRelevantChange = true
+                } else if (isTempUnit || isTempClass || isTempName) {
+                    if (stateNum in -20.0..100.0) {
+                        updated = updated.copy(temperatureC = stateNum)
+                        hasRelevantChange = true
+                    }
+                }
+            }
+        }
+
+        if (hasRelevantChange) {
+            val sdf = SimpleDateFormat("HH:mm:ss dd/MM", Locale.getDefault())
+            updated = updated.copy(lastUpdated = sdf.format(Date()))
+            _powerMeterDataFlow.value = updated
+        }
+    }
+}

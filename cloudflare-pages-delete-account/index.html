@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Yêu Cầu Xóa Tài Khoản & Dữ Liệu | Shuzuko Home</title>
+    <link rel="icon" type="image/png" href="favicon.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #070a12;
+            --surface: rgba(17, 24, 39, 0.88);
+            --surface-card: #141e33;
+            --surface-elevated: #1a2744;
+            --border: rgba(255, 255, 255, 0.09);
+            --border-focus: rgba(239, 68, 68, 0.4);
+            --primary: #38bdf8;
+            --danger: #ef4444;
+            --danger-glow: rgba(239, 68, 68, 0.18);
+            --danger-border: rgba(239, 68, 68, 0.35);
+            --text-heading: #ffffff;
+            --text-body: #cbd5e1;
+            --text-muted: #94a3b8;
+            --font: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: var(--font);
+            background-color: var(--bg);
+            background-image: 
+                radial-gradient(circle at 50% 0%, rgba(239, 68, 68, 0.12) 0%, transparent 50%),
+                radial-gradient(circle at 100% 100%, rgba(56, 189, 248, 0.06) 0%, transparent 40%);
+            background-attachment: fixed;
+            color: var(--text-body);
+            line-height: 1.75;
+            padding: 48px 16px;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 820px;
+            background: var(--surface);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid var(--border);
+            border-radius: 24px;
+            padding: 48px;
+            box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.7);
+        }
+
+        @media (max-width: 640px) {
+            .container {
+                padding: 24px 18px;
+                border-radius: 18px;
+            }
+        }
+
+        /* Header */
+        .header {
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 28px;
+            margin-bottom: 32px;
+        }
+
+        .badge-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 18px;
+        }
+
+        .app-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: var(--danger-glow);
+            color: #fca5a5;
+            border: 1px solid var(--danger-border);
+            padding: 6px 14px;
+            border-radius: 100px;
+            font-size: 13px;
+            font-weight: 600;
+            letter-spacing: 0.3px;
+            box-shadow: 0 0 16px rgba(239, 68, 68, 0.15);
+        }
+
+        .app-badge svg {
+            width: 15px;
+            height: 15px;
+            fill: currentColor;
+        }
+
+        /* Language Switcher */
+        .lang-switch {
+            display: inline-flex;
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px solid var(--border);
+            border-radius: 100px;
+            padding: 4px;
+            gap: 4px;
+        }
+
+        .lang-btn {
+            background: transparent;
+            border: none;
+            color: var(--text-muted);
+            padding: 6px 16px;
+            border-radius: 100px;
+            font-size: 13px;
+            font-weight: 600;
+            font-family: inherit;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .lang-btn:hover {
+            color: #ffffff;
+        }
+
+        .lang-btn.active {
+            background: #ef4444;
+            color: #ffffff;
+            font-weight: 700;
+            box-shadow: 0 2px 10px rgba(239, 68, 68, 0.4);
+        }
+
+        h1 {
+            color: var(--text-heading);
+            font-size: 30px;
+            font-weight: 800;
+            line-height: 1.25;
+            margin-bottom: 12px;
+            letter-spacing: -0.5px;
+        }
+
+        @media (max-width: 640px) {
+            h1 {
+                font-size: 24px;
+            }
+        }
+
+        .meta-info {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+            font-size: 14px;
+            color: var(--text-muted);
+        }
+
+        .meta-info span {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .meta-info strong {
+            color: var(--text-heading);
+        }
+
+        .meta-info code {
+            background: rgba(239, 68, 68, 0.1);
+            color: #fca5a5;
+            padding: 2px 8px;
+            border-radius: 6px;
+            font-size: 13px;
+            border: 1px solid rgba(239, 68, 68, 0.25);
+            font-weight: 600;
+        }
+
+        /* Cards */
+        .info-card {
+            background: var(--surface-card);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 24px;
+            margin-bottom: 22px;
+            transition: border-color 0.2s;
+        }
+
+        .info-card.hero {
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.09) 0%, rgba(220, 38, 38, 0.03) 100%);
+            border: 1px solid var(--danger-border);
+            border-left: 4px solid #ef4444;
+        }
+
+        h2 {
+            font-size: 18px;
+            color: var(--text-heading);
+            margin-bottom: 14px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-weight: 700;
+        }
+
+        h2 .card-icon {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 28px;
+            height: 28px;
+            background: rgba(239, 68, 68, 0.12);
+            border: 1px solid rgba(239, 68, 68, 0.3);
+            border-radius: 8px;
+            font-size: 14px;
+        }
+
+        p {
+            font-size: 15px;
+            margin-bottom: 12px;
+            color: var(--text-body);
+        }
+
+        ul, ol {
+            padding-left: 0;
+            list-style: none;
+            margin: 12px 0;
+        }
+
+        ul li {
+            position: relative;
+            padding-left: 24px;
+            margin-bottom: 10px;
+            font-size: 15px;
+            color: var(--text-body);
+        }
+
+        ul li::before {
+            content: "✓";
+            position: absolute;
+            left: 0;
+            top: 0;
+            color: #ef4444;
+            font-weight: 700;
+        }
+
+        ol {
+            counter-reset: step-counter;
+        }
+
+        ol li {
+            position: relative;
+            padding-left: 36px;
+            margin-bottom: 12px;
+            font-size: 15px;
+            color: var(--text-body);
+            counter-increment: step-counter;
+        }
+
+        ol li::before {
+            content: counter(step-counter);
+            position: absolute;
+            left: 0;
+            top: 1px;
+            width: 24px;
+            height: 24px;
+            background: rgba(239, 68, 68, 0.15);
+            border: 1px solid rgba(239, 68, 68, 0.35);
+            border-radius: 6px;
+            color: #fca5a5;
+            font-size: 12.5px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .action-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            background: linear-gradient(135deg, #ef4444, #dc2626);
+            color: #ffffff !important;
+            padding: 13px 26px;
+            border-radius: 12px;
+            font-size: 15px;
+            font-weight: 600;
+            text-decoration: none !important;
+            box-shadow: 0 4px 14px rgba(239, 68, 68, 0.35);
+            transition: all 0.2s ease;
+            margin-top: 12px;
+        }
+
+        .action-btn:hover {
+            background: linear-gradient(135deg, #dc2626, #b91c1c);
+            transform: translateY(-2px);
+            box-shadow: 0 8px 22px rgba(239, 68, 68, 0.45);
+        }
+
+        code {
+            background: rgba(0, 0, 0, 0.35);
+            color: #fca5a5;
+            padding: 2px 8px;
+            border-radius: 6px;
+            font-size: 13px;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        }
+
+        a {
+            color: var(--primary);
+            text-decoration: none;
+            transition: color 0.2s;
+        }
+
+        a:hover {
+            color: #7dd3fc;
+            text-decoration: underline;
+        }
+
+        .footer {
+            margin-top: 40px;
+            padding-top: 22px;
+            border-top: 1px solid var(--border);
+            text-align: center;
+            font-size: 13.5px;
+            color: var(--text-muted);
+        }
+
+        .lang-view { display: none; }
+        .lang-view.active { display: block; animation: fadeIn 0.25s ease; }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(4px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <!-- Header -->
+    <header class="header">
+        <div class="badge-row">
+            <div class="app-badge">
+                <svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+                <span>Google Play Account & Data Deletion Portal</span>
+            </div>
+            <div class="lang-switch">
+                <button class="lang-btn active" id="btn-vi" onclick="setLang('vi')">Tiếng Việt</button>
+                <button class="lang-btn" id="btn-en" onclick="setLang('en')">English</button>
+            </div>
+        </div>
+
+        <h1 id="title-text">Yêu Cầu Xóa Tài Khoản & Dữ Liệu</h1>
+        <div class="meta-info">
+            <span>Ứng dụng: <strong>Shuzuko Home</strong></span>
+            <span>Package: <code>shuzuko.home</code></span>
+            <span>Hỗ trợ: <strong>24/7</strong></span>
+        </div>
+    </header>
+
+    <!-- TIẾNG VIỆT -->
+    <main id="view-vi" class="lang-view active">
+        <p>Tuân thủ chính sách bảo vệ dữ liệu người dùng (User Data Policy) của Google Play, nếu bạn muốn đóng tài khoản và xóa vĩnh viễn toàn bộ dữ liệu cá nhân liên quan đến ứng dụng <strong>Shuzuko Home</strong>, vui lòng thực hiện theo quy trình dưới đây.</p>
+
+        <!-- Card quy trình -->
+        <div class="info-card hero">
+            <h2 style="color: #fca5a5;"><span class="card-icon">✉️</span> Các bước gửi yêu cầu qua Email:</h2>
+            <ol>
+                <li><strong>Gửi email tới địa chỉ:</strong> <a href="mailto:shuzukochan@gmail.com">shuzukochan@gmail.com</a></li>
+                <li><strong>Tiêu đề email:</strong> <code>[Shuzuko Home] Yêu cầu xóa tài khoản và dữ liệu cá nhân</code></li>
+                <li><strong>Nội dung xác thực:</strong> Cung cấp <strong>số điện thoại</strong> đã đăng ký tài khoản trong ứng dụng Shuzuko Home để chúng tôi xác minh danh tính.</li>
+            </ol>
+
+            <a href="mailto:shuzukochan@gmail.com?subject=%5BShuzuko%20Home%5D%20Y%C3%AAu%20c%E1%BA%A7u%20x%C3%B3a%20t%C3%A0i%20kho%E1%BA%A3n%20v%C3%A0%20d%E1%BB%AF%20li%E1%BB%87u&body=K%C3%ADnh%20g%E1%BB%ADi%20%C4%91%E1%BB%99i%20ng%C5%A9%20Shuzuko%20Home%2C%0A%0AT%C3%B4i%20y%C3%AAu%20c%E1%BA%A7u%20x%C3%B3a%20v%C4%A9nh%20vi%E1%BB%85n%20t%C3%A0i%20kho%E1%BA%A3n%20v%C3%A0%20to%C3%A0n%20b%E1%BB%99%20d%E1%BB%AF%20li%E1%BB%87u%20c%C3%A1%20nh%C3%A2n%20c%E1%BB%A7a%20t%C3%B4i%20kh%E1%BB%8Fi%20%E1%BB%A9ng%20d%E1%BB%A5ng%20Shuzuko%20Home.%0A%0AS%E1%BB%91%20%C4%91i%E1%BB%87n%20tho%E1%BA%A1i%20%C4%91%C4%83ng%20k%C3%BD%20t%C3%A0i%20kho%E1%BA%A3n%3A%20" class="action-btn">
+                ✉️ Bấm vào đây để mở email soạn sẵn
+            </a>
+        </div>
+
+        <!-- Card dữ liệu bị xóa -->
+        <div class="info-card">
+            <h2><span class="card-icon">🗑️</span> Dữ liệu sẽ bị xóa hoàn toàn:</h2>
+            <ul>
+                <li>Toàn bộ thông tin tài khoản Firebase Authentication (Số điện thoại, UID, tên hiển thị, ngày đăng ký).</li>
+                <li>Toàn bộ bản ghi cấu hình người dùng lưu trên cơ sở dữ liệu Cloud Firestore.</li>
+                <li>Hệ thống <strong>không lưu giữ bất kỳ dữ liệu cá nhân nào</strong> hay bản sao lưu (backup) sau khi xóa hoàn tất.</li>
+            </ul>
+        </div>
+
+        <!-- Card thời gian -->
+        <div class="info-card">
+            <h2><span class="card-icon">⏱️</span> Thời gian xử lý:</h2>
+            <p style="margin-bottom: 0;">Yêu cầu xóa tài khoản sẽ được xác thực và xử lý hoàn tất trong vòng <strong>24 đến 48 giờ</strong> kể từ lúc nhận được email.</p>
+        </div>
+
+        <!-- Card xóa tại máy -->
+        <div class="info-card">
+            <h2><span class="card-icon">📱</span> Xóa dữ liệu cục bộ trên điện thoại:</h2>
+            <p style="margin-bottom: 0;">Người dùng có thể ngắt kết nối máy chủ trong mục <em>Cài đặt</em> hoặc vào: <em>Cài đặt điện thoại &gt; Ứng dụng &gt; Shuzuko Home &gt; Lưu trữ &gt; Xóa dữ liệu</em> để xóa token và bộ nhớ cache ngay trên máy.</p>
+        </div>
+    </main>
+
+    <!-- ENGLISH -->
+    <main id="view-en" class="lang-view">
+        <p>In accordance with Google Play's User Data & Data Safety policies, if you wish to close your account and permanently remove all associated personal data from <strong>Shuzuko Home</strong>, please follow the procedure below.</p>
+
+        <!-- Hero Card -->
+        <div class="info-card hero">
+            <h2 style="color: #fca5a5;"><span class="card-icon">✉️</span> How to Submit a Deletion Request via Email:</h2>
+            <ol>
+                <li><strong>Recipient Email:</strong> <a href="mailto:shuzukochan@gmail.com">shuzukochan@gmail.com</a></li>
+                <li><strong>Subject line:</strong> <code>[Shuzuko Home] Account Deletion Request</code></li>
+                <li><strong>Verification details:</strong> Provide the <strong>registered phone number</strong> used to log into Shuzuko Home.</li>
+            </ol>
+
+            <a href="mailto:shuzukochan@gmail.com?subject=%5BShuzuko%20Home%5D%20Account%20Deletion%20Request&body=Hello%20Shuzuko%20Home%20Team%2C%0A%0AI%20hereby%20request%20the%20permanent%20deletion%20of%20my%20Shuzuko%20Home%20account%20and%20all%20associated%20personal%20data.%0A%0ARegistered%20Phone%20Number%3A%20" class="action-btn">
+                ✉️ Click here to open pre-filled email
+            </a>
+        </div>
+
+        <!-- Data Card -->
+        <div class="info-card">
+            <h2><span class="card-icon">🗑️</span> Data That Will Be Permanently Deleted:</h2>
+            <ul>
+                <li>Your Firebase Authentication credentials (phone number, unique user ID, display name, account creation date).</li>
+                <li>All personal configuration records, device tokens, and preferences on Cloud Firestore.</li>
+                <li>No residual backups or user profiles are kept after the deletion process completes.</li>
+            </ul>
+        </div>
+
+        <!-- Timeframe Card -->
+        <div class="info-card">
+            <h2><span class="card-icon">⏱️</span> Processing Timeframe:</h2>
+            <p style="margin-bottom: 0;">Deletion requests are reviewed and permanently executed within <strong>24 to 48 hours</strong> upon receipt.</p>
+        </div>
+
+        <!-- Local Cleanup Card -->
+        <div class="info-card">
+            <h2><span class="card-icon">📱</span> Local Device Data Removal:</h2>
+            <p style="margin-bottom: 0;">You can clear your local tokens and cache at any time via: <em>Android Settings &gt; Apps &gt; Shuzuko Home &gt; Storage &gt; Clear Data</em>.</p>
+        </div>
+    </main>
+
+    <footer class="footer">
+        <p>© 2026 Shuzuko Home. All rights reserved.</p>
+    </footer>
+</div>
+
+<script>
+    function setLang(lang) {
+        const viewVi = document.getElementById('view-vi');
+        const viewEn = document.getElementById('view-en');
+        const btnVi = document.getElementById('btn-vi');
+        const btnEn = document.getElementById('btn-en');
+        const titleText = document.getElementById('title-text');
+
+        if (lang === 'en') {
+            viewVi.classList.remove('active');
+            viewEn.classList.add('active');
+            btnVi.classList.remove('active');
+            btnEn.classList.add('active');
+            titleText.textContent = 'Account & Data Deletion Request';
+            document.documentElement.lang = 'en';
+        } else {
+            viewEn.classList.remove('active');
+            viewVi.classList.add('active');
+            btnEn.classList.remove('active');
+            btnVi.classList.add('active');
+            titleText.textContent = 'Yêu Cầu Xóa Tài Khoản & Dữ Liệu';
+            document.documentElement.lang = 'vi';
+        }
+    }
+</script>
+
+</body>
+</html>

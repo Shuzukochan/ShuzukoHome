@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chính Sách Quyền Riêng Tư | Shuzuko Home</title>
+    <link rel="icon" type="image/png" href="favicon.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #070a12;
+            --surface: rgba(17, 24, 39, 0.88);
+            --surface-card: #141e33;
+            --surface-elevated: #1a2744;
+            --border: rgba(255, 255, 255, 0.09);
+            --border-focus: rgba(56, 189, 248, 0.4);
+            --primary: #38bdf8;
+            --primary-glow: rgba(56, 189, 248, 0.2);
+            --accent: #818cf8;
+            --danger: #f87171;
+            --danger-bg: rgba(239, 68, 68, 0.12);
+            --danger-border: rgba(239, 68, 68, 0.35);
+            --text-heading: #ffffff;
+            --text-body: #cbd5e1;
+            --text-muted: #94a3b8;
+            --font: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: var(--font);
+            background-color: var(--bg);
+            background-image: 
+                radial-gradient(circle at 50% 0%, rgba(56, 189, 248, 0.15) 0%, transparent 50%),
+                radial-gradient(circle at 100% 100%, rgba(129, 140, 248, 0.08) 0%, transparent 40%);
+            background-attachment: fixed;
+            color: var(--text-body);
+            line-height: 1.75;
+            padding: 48px 16px;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 880px;
+            background: var(--surface);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid var(--border);
+            border-radius: 24px;
+            padding: 48px;
+            box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.7);
+        }
+
+        @media (max-width: 640px) {
+            .container {
+                padding: 24px 18px;
+                border-radius: 18px;
+            }
+        }
+
+        /* Header */
+        .header {
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 30px;
+            margin-bottom: 36px;
+        }
+
+        .badge-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 18px;
+        }
+
+        .app-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: var(--primary-glow);
+            color: var(--primary);
+            border: 1px solid rgba(56, 189, 248, 0.35);
+            padding: 6px 14px;
+            border-radius: 100px;
+            font-size: 13px;
+            font-weight: 600;
+            letter-spacing: 0.3px;
+            box-shadow: 0 0 16px rgba(56, 189, 248, 0.15);
+        }
+
+        .app-badge svg {
+            width: 15px;
+            height: 15px;
+            fill: currentColor;
+        }
+
+        /* Language Switcher */
+        .lang-switch {
+            display: inline-flex;
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px solid var(--border);
+            border-radius: 100px;
+            padding: 4px;
+            gap: 4px;
+        }
+
+        .lang-btn {
+            background: transparent;
+            border: none;
+            color: var(--text-muted);
+            padding: 6px 16px;
+            border-radius: 100px;
+            font-size: 13px;
+            font-weight: 600;
+            font-family: inherit;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .lang-btn:hover {
+            color: #ffffff;
+        }
+
+        .lang-btn.active {
+            background: var(--primary);
+            color: #060b17;
+            font-weight: 700;
+            box-shadow: 0 2px 10px rgba(56, 189, 248, 0.4);
+        }
+
+        h1 {
+            color: var(--text-heading);
+            font-size: 32px;
+            font-weight: 800;
+            line-height: 1.25;
+            margin-bottom: 12px;
+            letter-spacing: -0.5px;
+        }
+
+        @media (max-width: 640px) {
+            h1 {
+                font-size: 24px;
+            }
+        }
+
+        .meta-info {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+            font-size: 14px;
+            color: var(--text-muted);
+        }
+
+        .meta-info span {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .meta-info strong {
+            color: var(--text-heading);
+        }
+
+        .meta-info code {
+            background: rgba(56, 189, 248, 0.1);
+            color: var(--primary);
+            padding: 2px 8px;
+            border-radius: 6px;
+            font-size: 13px;
+            border: 1px solid rgba(56, 189, 248, 0.25);
+            font-weight: 600;
+        }
+
+        /* Sections */
+        .content-section {
+            margin-bottom: 34px;
+        }
+
+        h2 {
+            color: var(--text-heading);
+            font-size: 19px;
+            font-weight: 700;
+            margin-bottom: 14px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            letter-spacing: -0.2px;
+        }
+
+        h2 .section-num {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 28px;
+            height: 28px;
+            background: rgba(56, 189, 248, 0.1);
+            border: 1px solid rgba(56, 189, 248, 0.3);
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 700;
+            color: var(--primary);
+        }
+
+        p {
+            margin-bottom: 12px;
+            font-size: 15px;
+            color: var(--text-body);
+        }
+
+        ul {
+            list-style: none;
+            padding: 0;
+            margin: 12px 0;
+        }
+
+        li {
+            position: relative;
+            padding-left: 24px;
+            margin-bottom: 10px;
+            font-size: 15px;
+            color: var(--text-body);
+        }
+
+        li::before {
+            content: "✓";
+            position: absolute;
+            left: 0;
+            top: 0;
+            color: var(--primary);
+            font-weight: 700;
+        }
+
+        /* Cards & Callouts */
+        .callout {
+            background: linear-gradient(135deg, rgba(56, 189, 248, 0.08) 0%, rgba(129, 140, 248, 0.04) 100%);
+            border: 1px solid rgba(56, 189, 248, 0.25);
+            border-left: 4px solid var(--primary);
+            border-radius: 14px;
+            padding: 20px 22px;
+            margin: 20px 0;
+        }
+
+        .callout strong {
+            color: #ffffff;
+            display: block;
+            margin-bottom: 6px;
+            font-size: 15px;
+        }
+
+        .callout p {
+            margin-bottom: 0;
+            font-size: 14.5px;
+            color: #e2e8f0;
+        }
+
+        .deletion-box {
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.08) 0%, rgba(220, 38, 38, 0.03) 100%);
+            border: 1px solid var(--danger-border);
+            border-left: 4px solid var(--danger);
+            border-radius: 14px;
+            padding: 22px;
+            margin: 20px 0;
+        }
+
+        .deletion-box strong {
+            color: #fca5a5;
+            display: block;
+            margin-bottom: 8px;
+            font-size: 16px;
+        }
+
+        .deletion-box p {
+            font-size: 14.5px;
+            margin-bottom: 10px;
+        }
+
+        .action-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: linear-gradient(135deg, #ef4444, #dc2626);
+            color: #ffffff !important;
+            padding: 12px 24px;
+            border-radius: 12px;
+            font-size: 14.5px;
+            font-weight: 600;
+            text-decoration: none !important;
+            box-shadow: 0 4px 14px rgba(239, 68, 68, 0.35);
+            transition: all 0.2s ease;
+            margin-top: 10px;
+        }
+
+        .action-btn:hover {
+            background: linear-gradient(135deg, #dc2626, #b91c1c);
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(239, 68, 68, 0.45);
+        }
+
+        code {
+            background: rgba(0, 0, 0, 0.35);
+            color: var(--primary);
+            padding: 2px 8px;
+            border-radius: 6px;
+            font-size: 13px;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        }
+
+        a {
+            color: var(--primary);
+            text-decoration: none;
+            transition: color 0.2s;
+        }
+
+        a:hover {
+            color: #7dd3fc;
+            text-decoration: underline;
+        }
+
+        /* Contact card */
+        .contact-box {
+            background: var(--surface-card);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 22px;
+            margin-top: 14px;
+        }
+
+        .contact-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 12px;
+            font-size: 15px;
+        }
+
+        .contact-item:last-child {
+            margin-bottom: 0;
+        }
+
+        /* Footer */
+        .footer {
+            margin-top: 48px;
+            padding-top: 24px;
+            border-top: 1px solid var(--border);
+            text-align: center;
+            font-size: 13.5px;
+            color: var(--text-muted);
+        }
+
+        /* Language Views */
+        .lang-view { display: none; }
+        .lang-view.active { display: block; animation: fadeIn 0.25s ease; }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(4px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <!-- Header -->
+    <header class="header">
+        <div class="badge-row">
+            <div class="app-badge">
+                <svg viewBox="0 0 24 24"><path d="M12 2L2 12h3v8h6v-6h2v6h6v-8h3L12 2z"/></svg>
+                <span>Google Play Verified Policy</span>
+            </div>
+            <div class="lang-switch">
+                <button class="lang-btn active" id="btn-vi" onclick="setLang('vi')">Tiếng Việt</button>
+                <button class="lang-btn" id="btn-en" onclick="setLang('en')">English</button>
+            </div>
+        </div>
+
+        <h1 id="title-text">Chính Sách Quyền Riêng Tư</h1>
+        <div class="meta-info">
+            <span>Ứng dụng: <strong>Shuzuko Home</strong></span>
+            <span>Package: <code>shuzuko.home</code></span>
+            <span>Hiệu lực: <strong>05/10/2026</strong></span>
+        </div>
+    </header>
+
+    <!-- BẢN TIẾNG VIỆT -->
+    <main id="view-vi" class="lang-view active">
+        <div class="content-section">
+            <h2><span class="section-num">1</span> Giới thiệu tổng quan</h2>
+            <p>Ứng dụng <strong>Shuzuko Home</strong> được phát triển để hỗ trợ người dùng theo dõi và quản lý hệ thống nhà thông minh cá nhân (công tơ điện tử, aptomat, đèn, nhiệt độ, các thiết bị IoT) thông qua nền tảng mã nguồn mở <strong>Home Assistant</strong> và dịch vụ <strong>Google Firebase</strong>.</p>
+            <p>Chúng tôi tôn trọng quyền riêng tư của bạn và cam kết tuân thủ nghiêm ngặt các chính sách dữ liệu người dùng của Google Play. Văn bản này trình bày chi tiết cách thức dữ liệu được xử lý một cách minh bạch và an toàn.</p>
+        </div>
+
+        <div class="content-section">
+            <h2><span class="section-num">2</span> Thông tin tiếp nhận và Mục đích sử dụng</h2>
+            <ul>
+                <li><strong>Thông tin tài khoản:</strong> Khi bạn đăng nhập hoặc đăng ký tài khoản qua Google Firebase Authentication, ứng dụng tiếp nhận email, tên hiển thị và ID người dùng để định danh và bảo vệ tài khoản của bạn.</li>
+                <li><strong>Cấu hình máy chủ Home Assistant:</strong> Người dùng cấu hình địa chỉ máy chủ (Server URL) và mã truy cập (Long-Lived Access Token) để ứng dụng có thể hiển thị dữ liệu nhà bạn.</li>
+            </ul>
+
+            <div class="callout">
+                <strong>Cam kết bảo mật tuyệt đối cho Token Home Assistant:</strong>
+                <p>Mã Access Token và URL máy chủ Home Assistant được <strong>lưu trữ cục bộ 100% trên bộ nhớ mã hóa của chính điện thoại bạn</strong>. Ứng dụng kết nối trực tiếp từ máy của bạn tới máy chủ Home Assistant cá nhân qua giao thức bảo mật (HTTPS / WebSocket WSS). Chúng tôi <strong>không bao giờ thu thập, chuyển tiếp hay lưu trữ</strong> các thông tin này lên bất kỳ máy chủ trung gian nào.</p>
+            </div>
+
+            <ul>
+                <li><strong>Dữ liệu cảm biến & chỉ số điện năng:</strong> Các thông số như công suất tiêu thụ (W), điện áp (V), dòng điện (A), dòng rò (mA), nhiệt độ (°C) và trạng thái đóng/ngắt Aptomat được truyền trực tiếp từ máy chủ Home Assistant của bạn về điện thoại để hiển thị tức thì theo thời gian thực (Zero-delay Realtime). Dữ liệu này không bị thu thập, phân tích hay bán cho bất kỳ bên thứ ba nào.</li>
+            </ul>
+        </div>
+
+        <div class="content-section">
+            <h2><span class="section-num">3</span> Quyền truy cập ứng dụng (Android Permissions)</h2>
+            <p>Để bảo đảm an toàn dữ liệu, <strong>Shuzuko Home</strong> chỉ yêu cầu 2 quyền mạng cơ bản:</p>
+            <ul>
+                <li><code>android.permission.INTERNET</code>: Cho phép ứng dụng trao đổi dữ liệu qua mạng với Firebase và máy chủ Home Assistant cá nhân của bạn.</li>
+                <li><code>android.permission.ACCESS_NETWORK_STATE</code>: Cho phép kiểm tra trạng thái mạng (Wi-Fi, 4G/5G) để tự động phục hồi kết nối WebSocket khi có mạng trở lại.</li>
+            </ul>
+            <p>Ứng dụng <strong>hoàn toàn không yêu cầu</strong> các quyền nhạy cảm như: vị trí địa lý (Location), danh bạ (Contacts), máy ảnh (Camera), ghi âm (Microphone) hoặc bộ nhớ tệp ngoài (External Storage).</p>
+        </div>
+
+        <div class="content-section">
+            <h2><span class="section-num">4</span> Dịch vụ của bên thứ ba (Third-party Services)</h2>
+            <p>Ứng dụng sử dụng dịch vụ của <strong>Google Firebase (Google LLC)</strong> cho tính năng xác thực tài khoản (Firebase Authentication) và lưu trữ cài đặt giao diện (Cloud Firestore). Bạn có thể xem chi tiết chính sách bảo mật của Google tại: <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">https://policies.google.com/privacy</a>.</p>
+        </div>
+
+        <div class="content-section">
+            <h2><span class="section-num">5</span> Bảo mật dữ liệu (Data Security)</h2>
+            <p>Mọi kết nối mạng từ ứng dụng tới máy chủ Home Assistant và Firebase đều được mã hóa bằng giao thức Transport Layer Security (TLS/HTTPS/WSS) tiêu chuẩn công nghiệp nhằm bảo vệ dữ liệu khỏi sự can thiệp của bên thứ ba trong quá trình truyền tải.</p>
+        </div>
+
+        <div class="content-section">
+            <h2><span class="section-num">6</span> Quyền kiểm soát & Xóa dữ liệu (Data Deletion)</h2>
+            <p>Chúng tôi đảm bảo quyền kiểm soát dữ liệu hoàn toàn thuộc về bạn:</p>
+            <ul>
+                <li>Bạn có thể ngắt kết nối hoặc xóa cấu hình Home Assistant bất kỳ lúc nào tại màn hình <em>Cài đặt</em>.</li>
+                <li>Bạn có thể xóa toàn bộ dữ liệu lưu trữ cục bộ trên máy bằng cách vào: <em>Cài đặt điện thoại &gt; Ứng dụng &gt; Shuzuko Home &gt; Lưu trữ &gt; Xóa dữ liệu</em>.</li>
+            </ul>
+
+            <div class="deletion-box">
+                <strong>Yêu cầu xóa tài khoản qua Email:</strong>
+                <p>Nếu bạn muốn xóa vĩnh viễn tài khoản người dùng và toàn bộ dữ liệu lưu trên Firebase, vui lòng gửi email tới <strong>shuzukochan@gmail.com</strong> kèm số điện thoại đã đăng ký. Yêu cầu sẽ được xử lý trong vòng <strong>24 - 48 giờ</strong>.</p>
+                <a href="mailto:shuzukochan@gmail.com?subject=%5BShuzuko%20Home%5D%20Y%C3%AAu%20c%E1%BA%A7u%20x%C3%B3a%20t%C3%A0i%20kho%E1%BA%A3n%20v%C3%A0%20d%E1%BB%AF%20li%E1%BB%87u&body=K%C3%ADnh%20g%E1%BB%ADi%20%C4%91%E1%BB%99i%20ng%C5%A9%20Shuzuko%20Home%2C%0A%0AT%C3%B4i%20y%C3%AAu%20c%E1%BA%A7u%20x%C3%B3a%20v%C4%A9nh%20vi%E1%BB%85n%20t%C3%A0i%20kho%E1%BA%A3n%20v%C3%A0%20to%C3%A0n%20b%E1%BB%99%20d%E1%BB%AF%20li%E1%BB%87u%20c%C3%A1%20nh%C3%A2n%20c%E1%BB%A7a%20t%C3%B4i%20kh%E1%BB%8Fi%20%E1%BB%A9ng%20d%E1%BB%A5ng%20Shuzuko%20Home.%0A%0AS%E1%BB%91%20%C4%91i%E1%BB%87n%20tho%E1%BA%A1i%20%C4%91%C4%83ng%20k%C3%BD%20t%C3%A0i%20kho%E1%BA%A3n%3A%20" class="action-btn">
+                    ✉️ Bấm vào đây để gửi email yêu cầu xóa tài khoản
+                </a>
+            </div>
+        </div>
+
+        <div class="content-section">
+            <h2><span class="section-num">7</span> Quyền riêng tư của trẻ em</h2>
+            <p>Ứng dụng không dành cho trẻ em dưới 13 tuổi. Chúng tôi không cố ý thu thập thông tin nhận dạng cá nhân từ trẻ em dưới 13 tuổi.</p>
+        </div>
+
+        <div class="content-section">
+            <h2><span class="section-num">8</span> Thông tin liên hệ</h2>
+            <p>Nếu bạn có bất kỳ câu hỏi, thắc mắc hoặc yêu cầu nào về Chính sách quyền riêng tư này, vui lòng liên hệ:</p>
+            <div class="contact-box">
+                <div class="contact-item">
+                    <span>📧</span>
+                    <span>Email hỗ trợ: <a href="mailto:shuzukochan@gmail.com">shuzukochan@gmail.com</a></span>
+                </div>
+                <div class="contact-item">
+                    <span>🏢</span>
+                    <span>Đội ngũ phát triển: <strong>Shuzuko Team</strong></span>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- BẢN ENGLISH -->
+    <main id="view-en" class="lang-view">
+        <div class="content-section">
+            <h2><span class="section-num">1</span> Introduction</h2>
+            <p><strong>Shuzuko Home</strong> provides smart home monitoring and automation (smart energy meters, circuit breakers, lighting, temperature, and IoT sensors) through personal <strong>Home Assistant</strong> instances and <strong>Google Firebase</strong> services.</p>
+            <p>We are fully committed to protecting your privacy and complying with Google Play's User Data policies. This policy transparently explains how your data is handled.</p>
+        </div>
+
+        <div class="content-section">
+            <h2><span class="section-num">2</span> Information Collection & Usage</h2>
+            <ul>
+                <li><strong>Account Information:</strong> When signing in with Firebase Authentication, we store your email address, display name, and unique user ID solely to authenticate and manage your login session.</li>
+                <li><strong>Home Assistant Connection Credentials:</strong> Users provide their Home Assistant Server URL and Long-Lived Access Token to fetch metrics.</li>
+            </ul>
+
+            <div class="callout">
+                <strong>Strict Home Assistant Credential Privacy Guarantee:</strong>
+                <p>Your Home Assistant Access Token and Server URL are stored <strong>strictly locally on your device in secure storage</strong>. All communication occurs directly between your mobile device and your private Home Assistant server over encrypted HTTPS / WebSocket (WSS). We <strong>never collect, relay, or store</strong> these tokens on any third-party or intermediary server.</p>
+            </div>
+
+            <ul>
+                <li><strong>Sensor & Power Metrics:</strong> Real-time electricity metrics (power wattage, voltage, current, leakage, temperature, and breaker switch states) are streamed directly from your Home Assistant server to your phone for instant live display. This telemetry data is never harvested, tracked, or sold to third parties.</li>
+            </ul>
+        </div>
+
+        <div class="content-section">
+            <h2><span class="section-num">3</span> Android Permissions</h2>
+            <p>To preserve device integrity and security, <strong>Shuzuko Home</strong> requests only two fundamental network permissions:</p>
+            <ul>
+                <li><code>android.permission.INTERNET</code>: Required to establish secure network connections with Firebase and your personal Home Assistant server.</li>
+                <li><code>android.permission.ACCESS_NETWORK_STATE</code>: Required to monitor connectivity (Wi-Fi / Mobile data) and automatically reconnect WebSocket streams.</li>
+            </ul>
+            <p>The app <strong>does not request or access</strong> sensitive permissions such as Location, Contacts, Camera, Microphone, or External Storage.</p>
+        </div>
+
+        <div class="content-section">
+            <h2><span class="section-num">4</span> Third-Party Services</h2>
+            <p>We utilize <strong>Google Firebase (Google LLC)</strong> for secure user authentication and preference storage. For details, please review Google's Privacy Policy at: <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">https://policies.google.com/privacy</a>.</p>
+        </div>
+
+        <div class="content-section">
+            <h2><span class="section-num">5</span> Data Security</h2>
+            <p>All network communications between the mobile application, Firebase, and your Home Assistant server are strictly encrypted using industry-standard Transport Layer Security (TLS / HTTPS / WSS).</p>
+        </div>
+
+        <div class="content-section">
+            <h2><span class="section-num">6</span> Data Retention & User Rights (Data Deletion)</h2>
+            <p>You retain full authority over your data:</p>
+            <ul>
+                <li>You can disconnect or clear Home Assistant server settings at any time within the app's <em>Settings</em> screen.</li>
+                <li>You can purge all locally stored credentials and cache via Android Settings &gt; Apps &gt; Shuzuko Home &gt; Storage &gt; Clear Data.</li>
+            </ul>
+
+            <div class="deletion-box">
+                <strong>Account Deletion Request via Email:</strong>
+                <p>To request permanent deletion of your Firebase user account and associated cloud data, please send an email to <strong>shuzukochan@gmail.com</strong> with your registered phone number. Deletion requests are processed within <strong>24 to 48 hours</strong>.</p>
+                <a href="mailto:shuzukochan@gmail.com?subject=%5BShuzuko%20Home%5D%20Account%20Deletion%20Request&body=Hello%20Shuzuko%20Home%20Team%2C%0A%0AI%20hereby%20request%20the%20permanent%20deletion%20of%20my%20Shuzuko%20Home%20account%20and%20all%20associated%20personal%20data.%0A%0ARegistered%20Phone%20Number%3A%20" class="action-btn">
+                    ✉️ Request Account Deletion via Email
+                </a>
+            </div>
+        </div>
+
+        <div class="content-section">
+            <h2><span class="section-num">7</span> Children's Privacy</h2>
+            <p>Our application is not targeted towards children under the age of 13. We do not knowingly collect personal information from children under 13.</p>
+        </div>
+
+        <div class="content-section">
+            <h2><span class="section-num">8</span> Contact Us</h2>
+            <p>If you have any questions, feedback, or data requests regarding this Privacy Policy, please contact:</p>
+            <div class="contact-box">
+                <div class="contact-item">
+                    <span>📧</span>
+                    <span>Support Email: <a href="mailto:shuzukochan@gmail.com">shuzukochan@gmail.com</a></span>
+                </div>
+                <div class="contact-item">
+                    <span>🏢</span>
+                    <span>Developer Team: <strong>Shuzuko Team</strong></span>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="footer">
+        <p>© 2026 Shuzuko Home. All rights reserved.</p>
+    </footer>
+</div>
+
+<script>
+    function setLang(lang) {
+        const viewVi = document.getElementById('view-vi');
+        const viewEn = document.getElementById('view-en');
+        const btnVi = document.getElementById('btn-vi');
+        const btnEn = document.getElementById('btn-en');
+        const titleText = document.getElementById('title-text');
+
+        if (lang === 'en') {
+            viewVi.classList.remove('active');
+            viewEn.classList.add('active');
+            btnVi.classList.remove('active');
+            btnEn.classList.add('active');
+            titleText.textContent = 'Privacy Policy';
+            document.documentElement.lang = 'en';
+        } else {
+            viewEn.classList.remove('active');
+            viewVi.classList.add('active');
+            btnEn.classList.remove('active');
+            btnVi.classList.add('active');
+            titleText.textContent = 'Chính Sách Quyền Riêng Tư';
+            document.documentElement.lang = 'vi';
+        }
+    }
+</script>
+
+</body>
+</html>
