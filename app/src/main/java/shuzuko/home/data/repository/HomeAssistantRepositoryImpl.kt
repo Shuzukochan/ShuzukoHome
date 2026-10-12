@@ -58,6 +58,8 @@ class HomeAssistantRepositoryImpl(
     override val dailyEnergyHistoryFlow: StateFlow<List<DailyEnergyRecord>> = _dailyEnergyHistoryFlow.asStateFlow()
 
     private var lastDetectedEnergyEntityId: String? = null
+    private var hasTodayUtilityHelper: Boolean = false
+    private var hasMonthUtilityHelper: Boolean = false
     private var ramTodayStartKwh: Double? = null
     private var ramTodayDate: String = ""
     private var ramMonthStartKwh: Double? = null
@@ -277,18 +279,43 @@ class HomeAssistantRepositoryImpl(
                             unit.equals("mA", ignoreCase = true) || unit.equals("°c", ignoreCase = true) || unit.equals("c", ignoreCase = true)
 
                     if (!isExcludedFromEnergy) {
-                        // Nhận diện Utility Meter ngày/tháng nếu có cấu hình trên HA
-                        if (isEnergyUnit || isEnergyClass) {
-                            if (entityId.contains("daily") || entityId.contains("today") || entityId.contains("hom_nay") || fnLower.contains("hôm nay") || fnLower.contains("ngày")) {
-                                val dailyNum = if (unit.equals("Wh", ignoreCase = true)) stateNum / 1000.0 else stateNum
-                                if (dailyNum >= 0) detectedTodayKwh = dailyNum
+                        // 1. Nhận diện Utility Meter ngày (Dien Hom Nay / Daily Utility Meter)
+                        val isTodayHelper = (isEnergyUnit || isEnergyClass) && (
+                            entityId.contains("dien_hom_nay") || entityId.contains("hom_nay") || entityId.contains("daily") || entityId.contains("today") ||
+                            fnLower.contains("hôm nay") || fnLower.contains("hom nay") || (fnLower.contains("ngày") && !fnLower.contains("nhiệt độ"))
+                        )
+                        if (isTodayHelper) {
+                            val dailyNum = if (unit.equals("Wh", ignoreCase = true)) stateNum / 1000.0 else stateNum
+                            if (dailyNum >= 0) {
+                                detectedTodayKwh = dailyNum
+                                hasTodayUtilityHelper = true
+                                val src = attrs.optString("source", "")
+                                if (src.isNotBlank() && lastDetectedEnergyEntityId.isNullOrBlank()) {
+                                    lastDetectedEnergyEntityId = src
+                                }
                             }
-                            if (entityId.contains("monthly") || entityId.contains("month") || entityId.contains("thang_nay") || fnLower.contains("tháng này") || fnLower.contains("tháng")) {
-                                val monthNum = if (unit.equals("Wh", ignoreCase = true)) stateNum / 1000.0 else stateNum
-                                if (monthNum >= 0) detectedMonthKwh = monthNum
-                            }
+                            continue
                         }
 
+                        // 2. Nhận diện Utility Meter tháng (Dien Thang Nay / Monthly Utility Meter)
+                        val isMonthHelper = (isEnergyUnit || isEnergyClass) && (
+                            entityId.contains("dien_thang_nay") || entityId.contains("thang_nay") || entityId.contains("monthly") || entityId.contains("month") ||
+                            fnLower.contains("tháng này") || fnLower.contains("thang nay") || fnLower.contains("tháng") || fnLower.contains("thang")
+                        )
+                        if (isMonthHelper) {
+                            val monthNum = if (unit.equals("Wh", ignoreCase = true)) stateNum / 1000.0 else stateNum
+                            if (monthNum >= 0) {
+                                detectedMonthKwh = monthNum
+                                hasMonthUtilityHelper = true
+                                val src = attrs.optString("source", "")
+                                if (src.isNotBlank() && lastDetectedEnergyEntityId.isNullOrBlank()) {
+                                    lastDetectedEnergyEntityId = src
+                                }
+                            }
+                            continue
+                        }
+
+                        // 3. Nhận diện công tơ tổng tích luỹ (Total Cumulative Energy Meter - vd 1010.60 kWh)
                         if (detectedEnergyKwh == null && (isEnergyUnit || isEnergyClass || isEnergyName || (entityId.contains("power_consumption") && !entityId.contains("power_consumption_electrical_power")))) {
                             val kwh = if (unit.equals("Wh", ignoreCase = true)) stateNum / 1000.0 else stateNum
                             if (kwh >= 0) {
@@ -710,8 +737,8 @@ class HomeAssistantRepositoryImpl(
                 val currentPower = _powerMeterDataFlow.value
                 if (currentPower != null) {
                     val liveTotal = currentPower.totalEnergyKwh
-                    val liveToday = if (ramTodayStartKwh != null) maxOf(0.0, liveTotal - ramTodayStartKwh!!) else currentPower.todayKwh
-                    val liveMonth = if (ramMonthStartKwh != null) maxOf(0.0, liveTotal - ramMonthStartKwh!!) else currentPower.monthKwh
+                    val liveToday = if (hasTodayUtilityHelper) currentPower.todayKwh else if (ramTodayStartKwh != null) maxOf(0.0, liveTotal - ramTodayStartKwh!!) else currentPower.todayKwh
+                    val liveMonth = if (hasMonthUtilityHelper) currentPower.monthKwh else if (ramMonthStartKwh != null) maxOf(0.0, liveTotal - ramMonthStartKwh!!) else currentPower.monthKwh
                     val liveMonthCost = calculateEstimatedElectricCost(liveMonth)
                     val liveTodayCost = calculateDailyCost(liveToday, liveMonth, liveMonthCost)
 
@@ -950,34 +977,62 @@ class HomeAssistantRepositoryImpl(
                 if (!isExcludedFromEnergy && (isEnergyUnit || isEnergyClass || isEnergyName || (entityId.contains("power_consumption") && !entityId.contains("power_consumption_electrical_power")))) {
                     val kwh = if (unit.equals("Wh", true)) stateNum / 1000.0 else stateNum
                     if (kwh >= 0) {
-                        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-                        val currentMonthStr = SimpleDateFormat("yyyy-MM", Locale.getDefault()).format(Date())
+                        val isTodayHelper = entityId.contains("dien_hom_nay") || entityId.contains("hom_nay") || entityId.contains("daily") || entityId.contains("today") ||
+                                fnLower.contains("hôm nay") || fnLower.contains("hom nay") || (fnLower.contains("ngày") && !fnLower.contains("nhiệt độ"))
+                        val isMonthHelper = entityId.contains("dien_thang_nay") || entityId.contains("thang_nay") || entityId.contains("monthly") || entityId.contains("month") ||
+                                fnLower.contains("tháng này") || fnLower.contains("thang nay") || fnLower.contains("tháng") || fnLower.contains("thang")
 
-                        if (ramTodayDate != todayStr) {
-                            ramTodayStartKwh = kwh
-                            ramTodayDate = todayStr
+                        if (isTodayHelper) {
+                            hasTodayUtilityHelper = true
+                            val monthCost = updated.estimatedCostVnd
+                            val todayCost = calculateDailyCost(kwh, updated.monthKwh, monthCost)
+                            updated = updated.copy(
+                                todayKwh = kwh,
+                                dailyKwh = kwh,
+                                todayCostVnd = todayCost
+                            )
+                            hasRelevantChange = true
+                        } else if (isMonthHelper) {
+                            hasMonthUtilityHelper = true
+                            val monthCost = calculateEstimatedElectricCost(kwh)
+                            val todayCost = calculateDailyCost(updated.todayKwh, kwh, monthCost)
+                            updated = updated.copy(
+                                monthKwh = kwh,
+                                estimatedCostVnd = monthCost,
+                                todayCostVnd = todayCost
+                            )
+                            hasRelevantChange = true
+                        } else {
+                            // Total cumulative energy meter (vd 1010.60 kWh)
+                            val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+                            val currentMonthStr = SimpleDateFormat("yyyy-MM", Locale.getDefault()).format(Date())
+
+                            if (ramTodayDate != todayStr) {
+                                ramTodayStartKwh = kwh
+                                ramTodayDate = todayStr
+                            }
+                            if (ramMonthDate != currentMonthStr) {
+                                ramMonthStartKwh = kwh
+                                ramMonthDate = currentMonthStr
+                            }
+
+                            val calcTodayKwh = if (hasTodayUtilityHelper) updated.todayKwh else if (ramTodayStartKwh != null) maxOf(0.0, kwh - ramTodayStartKwh!!) else updated.todayKwh
+                            val calcMonthKwh = if (hasMonthUtilityHelper) updated.monthKwh else if (ramMonthStartKwh != null) maxOf(0.0, kwh - ramMonthStartKwh!!) else updated.monthKwh
+                            val monthCost = calculateEstimatedElectricCost(calcMonthKwh)
+                            val todayCost = calculateDailyCost(calcTodayKwh, calcMonthKwh, monthCost)
+
+                            val fullEntityId = entityId
+                            updated = updated.copy(
+                                totalEnergyKwh = kwh,
+                                todayKwh = calcTodayKwh,
+                                monthKwh = calcMonthKwh,
+                                dailyKwh = calcTodayKwh,
+                                todayCostVnd = todayCost,
+                                estimatedCostVnd = monthCost,
+                                energyEntityId = if (updated.energyEntityId.isNullOrBlank()) fullEntityId else updated.energyEntityId
+                            )
+                            hasRelevantChange = true
                         }
-                        if (ramMonthDate != currentMonthStr) {
-                            ramMonthStartKwh = kwh
-                            ramMonthDate = currentMonthStr
-                        }
-
-                        val calcTodayKwh = maxOf(0.0, kwh - (ramTodayStartKwh ?: kwh))
-                        val calcMonthKwh = maxOf(0.0, kwh - (ramMonthStartKwh ?: kwh))
-                        val monthCost = calculateEstimatedElectricCost(calcMonthKwh)
-                        val todayCost = calculateDailyCost(calcTodayKwh, calcMonthKwh, monthCost)
-
-                        val fullEntityId = entityId
-                        updated = updated.copy(
-                            totalEnergyKwh = kwh,
-                            todayKwh = calcTodayKwh,
-                            monthKwh = calcMonthKwh,
-                            dailyKwh = calcTodayKwh,
-                            todayCostVnd = todayCost,
-                            estimatedCostVnd = monthCost,
-                            energyEntityId = if (updated.energyEntityId.isNullOrBlank()) fullEntityId else updated.energyEntityId
-                        )
-                        hasRelevantChange = true
                     }
                 }
 
