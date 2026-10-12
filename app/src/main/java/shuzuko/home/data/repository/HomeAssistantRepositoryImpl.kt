@@ -277,12 +277,16 @@ class HomeAssistantRepositoryImpl(
 
                     // Kiểm tra trạng thái thiết bị (No Faults)
                     val isFaultEntity = (entityId.contains("fault") || fnLower.contains("fault") ||
-                            fnLower.contains("device ...") || entityId.contains("valve_device")) &&
-                            !entityId.contains("alarm") && !fnLower.contains("alarm") && !entityId.contains("setting")
+                            entityId.contains("device_fault") || entityId.contains("valve_fault")) &&
+                            !entityId.contains("alarm") && !fnLower.contains("alarm") &&
+                            !entityId.contains("setting") && !fnLower.contains("setting") &&
+                            !entityId.contains("threshold") && !entityId.contains("limit") &&
+                            !entityId.contains("temp") && !fnLower.contains("nhiệt độ")
                     if (isFaultEntity) {
                         detectedDeviceStatus = when {
-                            stateStr.contains("no fault", ignoreCase = true) -> "An toàn (No Faults)"
-                            stateStr.equals("normal", ignoreCase = true) -> "Bình thường"
+                            stateStr.contains("no fault", ignoreCase = true) || stateStr == "0" -> "An toàn"
+                            stateStr.equals("normal", ignoreCase = true) || stateStr.equals("ok", ignoreCase = true) -> "An toàn"
+                            stateStr.toDoubleOrNull() != null -> "An toàn"
                             stateStr.isNotBlank() && stateStr != "unavailable" && stateStr != "unknown" -> stateStr
                             else -> "An toàn"
                         }
@@ -1264,12 +1268,16 @@ class HomeAssistantRepositoryImpl(
 
         // 2. Trạng thái thiết bị (No Faults)
         val isFaultEntity = (entityId.contains("fault") || fnLower.contains("fault") ||
-                fnLower.contains("device ...") || entityId.contains("valve_device")) &&
-                !entityId.contains("alarm") && !fnLower.contains("alarm") && !entityId.contains("setting")
+                entityId.contains("device_fault") || entityId.contains("valve_fault")) &&
+                !entityId.contains("alarm") && !fnLower.contains("alarm") &&
+                !entityId.contains("setting") && !fnLower.contains("setting") &&
+                !entityId.contains("threshold") && !entityId.contains("limit") &&
+                !entityId.contains("temp") && !fnLower.contains("nhiệt độ")
         if (isFaultEntity) {
             val status = when {
-                stateStr.contains("no fault", true) -> "An toàn (No Faults)"
-                stateStr.equals("normal", true) -> "Bình thường"
+                stateStr.contains("no fault", true) || stateStr == "0" -> "An toàn"
+                stateStr.equals("normal", true) || stateStr.equals("ok", true) -> "An toàn"
+                stateStr.toDoubleOrNull() != null -> "An toàn"
                 stateStr.isNotBlank() && stateStr != "unavailable" && stateStr != "unknown" -> stateStr
                 else -> "An toàn"
             }

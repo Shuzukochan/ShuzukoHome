@@ -1022,8 +1022,15 @@ private fun EnergyMeterCard(
                             modifier = Modifier.size(13.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
+                        val rawStatus = powerData?.deviceStatus?.trim().orEmpty()
+                        val statusText = when {
+                            rawStatus.isBlank() || rawStatus.toDoubleOrNull() != null || rawStatus == "0" -> "An toàn"
+                            rawStatus.contains("no fault", ignoreCase = true) -> "An toàn"
+                            rawStatus.equals("normal", ignoreCase = true) || rawStatus.equals("ok", ignoreCase = true) -> "An toàn"
+                            else -> rawStatus
+                        }
                         Text(
-                            text = powerData?.deviceStatus ?: "An toàn",
+                            text = statusText,
                             color = SuccessGreen,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold
