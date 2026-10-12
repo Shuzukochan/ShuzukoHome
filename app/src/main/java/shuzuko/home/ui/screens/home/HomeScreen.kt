@@ -25,11 +25,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DateRange
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Settings
@@ -116,6 +116,7 @@ fun HomeScreen(
 
     var showBreakerOffDialog by remember { mutableStateOf(false) }
     var isTogglingBreaker by remember { mutableStateOf(false) }
+    var showEnergyChartDialog by remember { mutableStateOf(false) }
 
     // Kết nối WebSocket nhận dữ liệu Real-time tức thì (0s delay, không cần polling)
     DisposableEffect(haConfig?.isConnected) {
@@ -163,7 +164,6 @@ fun HomeScreen(
             item(span = { GridItemSpan(2) }) {
                 EnergyMeterCard(
                     powerData = powerData,
-                    dailyHistory = dailyHistory,
                     isConnected = haConfig?.isConnected == true,
                     isTogglingBreaker = isTogglingBreaker,
                     onToggleBreaker = { turnOn ->
@@ -180,11 +180,7 @@ fun HomeScreen(
                             showBreakerOffDialog = true
                         }
                     },
-                    onSyncHistory = {
-                        scope.launch {
-                            haRepo.fetchDailyEnergyHistory(days = 7)
-                        }
-                    },
+                    onOpenChart = { showEnergyChartDialog = true },
                     onNavigateToSettings = onNavigateToSettings
                 )
             }
@@ -328,6 +324,20 @@ fun HomeScreen(
                 }
             )
         }
+
+        // Hộp thoại biểu đồ chi tiết sử dụng điện theo ngày và theo tháng
+        if (showEnergyChartDialog) {
+            EnergyChartDialog(
+                powerData = powerData,
+                dailyHistory = dailyHistory,
+                onDismiss = { showEnergyChartDialog = false },
+                onSyncHistory = {
+                    scope.launch {
+                        haRepo.fetchDailyEnergyHistory(days = 14)
+                    }
+                }
+            )
+        }
     }
 }
 
@@ -376,11 +386,10 @@ private fun HomeHeader(
 @Composable
 private fun EnergyMeterCard(
     powerData: PowerMeterData?,
-    dailyHistory: List<DailyEnergyRecord>,
     isConnected: Boolean,
     isTogglingBreaker: Boolean,
     onToggleBreaker: (Boolean) -> Unit,
-    onSyncHistory: () -> Unit,
+    onOpenChart: () -> Unit,
     onNavigateToSettings: () -> Unit
 ) {
     val cardColor = MaterialTheme.colorScheme.surfaceVariant
@@ -388,7 +397,6 @@ private fun EnergyMeterCard(
     val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
     val subCardColor = MaterialTheme.colorScheme.surface
     val subBorder = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-    var showHistorySection by remember { mutableStateOf(false) }
 
     Card(
         modifier = Modifier
@@ -446,6 +454,33 @@ private fun EnergyMeterCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+
+                if (isConnected) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = ElectricBlue.copy(alpha = 0.12f),
+                        modifier = Modifier.clickable { onOpenChart() }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.BarChart,
+                                contentDescription = null,
+                                tint = ElectricBlue,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Biểu đồ",
+                                color = ElectricBlue,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
             }
 
@@ -594,87 +629,175 @@ private fun EnergyMeterCard(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Stats Sub-row: Hôm nay (tới nay) & Tháng này
+                // 3 Stats Boxes: Hôm nay, Tháng này, Chỉ số công tơ
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Thẻ Điện hôm nay (tính tới lúc mở app)
+                    // Ô 1: Hôm nay
                     Surface(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onOpenChart() },
                         color = subCardColor,
                         shape = RoundedCornerShape(14.dp),
                         border = androidx.compose.foundation.BorderStroke(1.dp, subBorder)
                     ) {
-                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp)
+                        ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     imageVector = Icons.Rounded.CalendarToday,
                                     contentDescription = null,
                                     tint = CyanNeon,
-                                    modifier = Modifier.size(13.dp)
+                                    modifier = Modifier.size(12.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "Hôm nay (tới nay)",
+                                    text = "Hôm nay",
                                     color = textSecondary,
                                     fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Spacer(modifier = Modifier.height(3.dp))
+                            Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = String.format("%.2f kWh", todayKwh),
+                                text = String.format("%.2f", todayKwh),
                                 color = textPrimary,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.ExtraBold
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
                             )
-                            Spacer(modifier = Modifier.height(1.dp))
+                            Text(
+                                text = "kWh",
+                                color = CyanNeon,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = if (todayCost > 0) "~" + String.format("%,d đ", todayCost) else "-- đ",
                                 color = ElectricBlue,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
-                    // Thẻ Điện tháng này & Ước tính tiền điện EVN
+                    // Ô 2: Tháng này
                     Surface(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onOpenChart() },
                         color = subCardColor,
                         shape = RoundedCornerShape(14.dp),
                         border = androidx.compose.foundation.BorderStroke(1.dp, subBorder)
                     ) {
-                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp)
+                        ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     imageVector = Icons.Rounded.DateRange,
                                     contentDescription = null,
                                     tint = EnergyAmber,
-                                    modifier = Modifier.size(13.dp)
+                                    modifier = Modifier.size(12.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = "Tháng này",
                                     color = textSecondary,
                                     fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Spacer(modifier = Modifier.height(3.dp))
+                            Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = String.format("%.1f kWh", monthKwh),
+                                text = String.format("%.1f", monthKwh),
                                 color = textPrimary,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.ExtraBold
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
                             )
-                            Spacer(modifier = Modifier.height(1.dp))
                             Text(
-                                text = "Ước tính: " + String.format("%,d đ", monthCost),
+                                text = "kWh",
+                                color = EnergyAmber,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = if (monthCost > 0) "~" + String.format("%,d đ", monthCost) else "-- đ",
                                 color = SuccessGreen,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    // Ô 3: Chỉ số công tơ
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onOpenChart() },
+                        color = subCardColor,
+                        shape = RoundedCornerShape(14.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, subBorder)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Speed,
+                                    contentDescription = null,
+                                    tint = ElectricBlue,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Công tơ",
+                                    color = textSecondary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = if (totalKwh >= 1000.0) String.format("%.1f", totalKwh) else String.format("%.2f", totalKwh),
+                                color = textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "kWh",
+                                color = ElectricBlue,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Tổng tích lũy",
+                                color = textSecondary,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -682,192 +805,43 @@ private fun EnergyMeterCard(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Thanh Chỉ số công tơ tổng tích lũy + Nút mở Lịch sử ngày
+                // Thanh mở Biểu đồ (Nhấp vào để xem biểu đồ ngày & tháng)
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = subCardColor.copy(alpha = 0.85f),
-                    shape = RoundedCornerShape(12.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, subBorder.copy(alpha = 0.6f))
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onOpenChart() },
+                    color = ElectricBlue.copy(alpha = 0.08f),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, ElectricBlue.copy(alpha = 0.22f))
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Rounded.Speed,
+                                imageVector = Icons.Rounded.BarChart,
                                 contentDescription = null,
-                                tint = textSecondary,
+                                tint = ElectricBlue,
                                 modifier = Modifier.size(15.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Chỉ số công tơ: ",
-                                color = textSecondary,
-                                fontSize = 11.sp
-                            )
-                            Text(
-                                text = String.format("%.2f kWh", totalKwh),
-                                color = textPrimary,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { showHistorySection = !showHistorySection }
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = if (showHistorySection) "Đóng lịch sử" else "Lịch sử ngày",
+                                text = "Biểu đồ sử dụng điện (Ngày & Tháng)",
                                 color = ElectricBlue,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.width(2.dp))
-                            Icon(
-                                imageVector = if (showHistorySection) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                contentDescription = null,
-                                tint = ElectricBlue,
-                                modifier = Modifier.size(16.dp)
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
-                    }
-                }
-
-                // Mục Mở rộng: Lịch sử dùng điện theo ngày
-                AnimatedVisibility(visible = showHistorySection) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(subCardColor)
-                            .border(1.dp, subBorder, RoundedCornerShape(14.dp))
-                            .padding(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Lịch Sử Điện Dùng Theo Ngày",
-                                color = textPrimary,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable { onSyncHistory() }
-                                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Sync,
-                                    contentDescription = null,
-                                    tint = ElectricBlue,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Text(
-                                    text = "Đồng bộ HA",
-                                    color = ElectricBlue,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        if (dailyHistory.isEmpty()) {
-                            Text(
-                                text = "Đang tích lũy chỉ số tiêu thụ theo ngày. Mở app hàng ngày hoặc bấm 'Đồng bộ HA' để nạp lịch sử.",
-                                color = textSecondary,
-                                fontSize = 11.sp,
-                                modifier = Modifier.padding(vertical = 6.dp)
-                            )
-                        } else {
-                            val maxUsage = maxOf(0.1, dailyHistory.maxOfOrNull { it.kwhUsed } ?: 1.0)
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                dailyHistory.take(7).forEach { item ->
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(cardColor.copy(alpha = 0.5f))
-                                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = item.dayLabel,
-                                                color = textPrimary,
-                                                fontSize = 11.5.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.width(68.dp)
-                                            )
-
-                                            // Visual bar mức dùng điện
-                                            Box(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .height(6.dp)
-                                                    .clip(RoundedCornerShape(3.dp))
-                                                    .background(subBorder.copy(alpha = 0.4f))
-                                            ) {
-                                                val ratio = (item.kwhUsed / maxUsage).coerceIn(0.02, 1.0).toFloat()
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth(ratio)
-                                                        .height(6.dp)
-                                                        .background(Brush.horizontalGradient(listOf(ElectricBlue, CyanNeon)))
-                                                )
-                                            }
-
-                                            Spacer(modifier = Modifier.width(10.dp))
-
-                                            Column(horizontalAlignment = Alignment.End) {
-                                                Text(
-                                                    text = String.format("%.2f kWh", item.kwhUsed),
-                                                    color = textPrimary,
-                                                    fontSize = 11.5.sp,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                                if (item.costVnd > 0) {
-                                                    Text(
-                                                        text = String.format("%,d đ", item.costVnd),
-                                                        color = SuccessGreen,
-                                                        fontSize = 10.sp,
-                                                        fontWeight = FontWeight.SemiBold
-                                                    )
-                                                }
-                                            }
-                                        }
-
-                                        if (item.startKwh > 0.0 && item.endKwh > 0.0) {
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            Text(
-                                                text = "Chỉ số: ${String.format("%.2f", item.startKwh)} → ${String.format("%.2f", item.endKwh)}",
-                                                color = textSecondary.copy(alpha = 0.7f),
-                                                fontSize = 9.5.sp
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = ElectricBlue,
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
 
