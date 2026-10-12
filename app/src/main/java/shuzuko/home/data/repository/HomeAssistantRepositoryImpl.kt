@@ -19,13 +19,16 @@ import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
 import shuzuko.home.data.local.PreferencesManager
+import shuzuko.home.domain.model.DailyEnergyRecord
 import shuzuko.home.domain.model.HaEntity
 import shuzuko.home.domain.model.HomeAssistantConfig
 import shuzuko.home.domain.model.PowerMeterData
 import shuzuko.home.domain.repository.HomeAssistantRepository
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
 class HomeAssistantRepositoryImpl(
@@ -49,6 +52,9 @@ class HomeAssistantRepositoryImpl(
 
     private val _powerMeterDataFlow = MutableStateFlow<PowerMeterData?>(null)
     override val powerMeterDataFlow: StateFlow<PowerMeterData?> = _powerMeterDataFlow.asStateFlow()
+
+    override val dailyEnergyHistoryFlow: StateFlow<List<DailyEnergyRecord>> = preferencesManager.dailyEnergyFlow
+    private var lastDetectedEnergyEntityId: String? = null
 
     init {
         _configFlow.value = preferencesManager.haConfigFlow.value
@@ -155,6 +161,9 @@ class HomeAssistantRepositoryImpl(
 
                 var detectedPowerWatts: Double? = null
                 var detectedEnergyKwh: Double? = null
+                var detectedTodayKwh: Double? = null
+                var detectedMonthKwh: Double? = null
+                var detectedEnergyEntityId: String? = null
                 var detectedVoltage: Double? = null
                 var detectedCurrent: Double? = null
                 var detectedPowerFactor: Double? = null
@@ -260,11 +269,26 @@ class HomeAssistantRepositoryImpl(
                             unit.equals("V", ignoreCase = true) || unit.equals("A", ignoreCase = true) ||
                             unit.equals("mA", ignoreCase = true) || unit.equals("°c", ignoreCase = true) || unit.equals("c", ignoreCase = true)
 
-                    if (!isExcludedFromEnergy && detectedEnergyKwh == null) {
-                        if (isEnergyUnit || isEnergyClass || isEnergyName || (entityId.contains("power_consumption") && !entityId.contains("power_consumption_electrical_power"))) {
+                    if (!isExcludedFromEnergy) {
+                        // Nhận diện Utility Meter ngày/tháng nếu có cấu hình trên HA
+                        if (isEnergyUnit || isEnergyClass) {
+                            if (entityId.contains("daily") || entityId.contains("today") || entityId.contains("hom_nay") || fnLower.contains("hôm nay") || fnLower.contains("ngày")) {
+                                val dailyNum = if (unit.equals("Wh", ignoreCase = true)) stateNum / 1000.0 else stateNum
+                                if (dailyNum >= 0) detectedTodayKwh = dailyNum
+                            }
+                            if (entityId.contains("monthly") || entityId.contains("month") || entityId.contains("thang_nay") || fnLower.contains("tháng này") || fnLower.contains("tháng")) {
+                                val monthNum = if (unit.equals("Wh", ignoreCase = true)) stateNum / 1000.0 else stateNum
+                                if (monthNum >= 0) detectedMonthKwh = monthNum
+                            }
+                        }
+
+                        if (detectedEnergyKwh == null && (isEnergyUnit || isEnergyClass || isEnergyName || (entityId.contains("power_consumption") && !entityId.contains("power_consumption_electrical_power")))) {
                             val kwh = if (unit.equals("Wh", ignoreCase = true)) stateNum / 1000.0 else stateNum
                             if (kwh >= 0) {
                                 detectedEnergyKwh = kwh
+                                val fullEntityId = entity.optString("entity_id", "")
+                                detectedEnergyEntityId = fullEntityId
+                                lastDetectedEnergyEntityId = fullEntityId
                             }
                         }
                     }
@@ -334,7 +358,20 @@ class HomeAssistantRepositoryImpl(
 
                 val finalPowerWatts = detectedPowerWatts ?: 0.0
                 val finalEnergyKwh = detectedEnergyKwh ?: 0.0
-                val estimatedCost = calculateEstimatedElectricCost(finalEnergyKwh)
+
+                // Tách biệt điện năng tiêu thụ Hôm nay và Tháng này
+                val (calcTodayKwh, calcMonthKwh, _) = if (finalEnergyKwh > 0.0) {
+                    preferencesManager.recordEnergyReading(finalEnergyKwh)
+                } else {
+                    Triple(0.0, 0.0, preferencesManager.dailyEnergyFlow.value)
+                }
+                val finalTodayKwh = detectedTodayKwh ?: calcTodayKwh
+                val finalMonthKwh = detectedMonthKwh ?: calcMonthKwh
+
+                // Tiền điện ước tính tháng theo bậc thang EVN cho số kWh của tháng
+                val monthCost = calculateEstimatedElectricCost(finalMonthKwh)
+                // Tiền điện hôm nay ước tính
+                val todayCost = calculateDailyCost(finalTodayKwh, finalMonthKwh, monthCost)
 
                 // Chuẩn hóa điện áp nếu cảm biến trả về giá trị dV (ví dụ 2271 -> 227.1 V)
                 val normalizedVoltage = when {
@@ -364,7 +401,10 @@ class HomeAssistantRepositoryImpl(
 
                 val result = PowerMeterData(
                     powerWatts = finalPowerWatts,
-                    dailyKwh = finalEnergyKwh,
+                    totalEnergyKwh = finalEnergyKwh,
+                    todayKwh = finalTodayKwh,
+                    monthKwh = finalMonthKwh,
+                    dailyKwh = finalTodayKwh,
                     voltage = normalizedVoltage,
                     currentAmps = normalizedCurrent,
                     powerFactor = detectedPowerFactor,
@@ -373,12 +413,24 @@ class HomeAssistantRepositoryImpl(
                     deviceStatus = detectedDeviceStatus,
                     isSwitchOn = detectedIsSwitchOn,
                     switchEntityId = detectedSwitchEntityId,
-                    estimatedCostVnd = estimatedCost,
+                    energyEntityId = detectedEnergyEntityId,
+                    todayCostVnd = todayCost,
+                    estimatedCostVnd = monthCost,
                     powerEntityName = sensorFriendlyName,
                     lastUpdated = updatedTime
                 )
 
                 _powerMeterDataFlow.value = result
+
+                // Đồng bộ lịch sử các ngày qua từ Home Assistant History API ở chế độ ngầm
+                if (!detectedEnergyEntityId.isNullOrBlank()) {
+                    repoScope.launch {
+                        try {
+                            fetchDailyEnergyHistory(days = 7)
+                        } catch (_: Exception) {}
+                    }
+                }
+
                 Result.success(result)
             }
         } catch (e: Exception) {
@@ -511,6 +563,104 @@ class HomeAssistantRepositoryImpl(
 
         val totalWithVat = cost * 1.08
         return totalWithVat.toLong()
+    }
+
+    private fun calculateDailyCost(todayKwh: Double, monthKwh: Double, monthCost: Long): Long {
+        if (todayKwh <= 0.0) return 0L
+        return if (monthKwh > 0.0 && monthCost > 0L) {
+            val avgPrice = monthCost.toDouble() / monthKwh
+            (todayKwh * avgPrice).toLong()
+        } else {
+            calculateEstimatedElectricCost(todayKwh)
+        }
+    }
+
+    override suspend fun fetchDailyEnergyHistory(days: Int): Result<List<DailyEnergyRecord>> = withContext(Dispatchers.IO) {
+        val config = _configFlow.value ?: preferencesManager.haConfigFlow.value
+        if (config == null || !config.isConnected) {
+            return@withContext Result.success(preferencesManager.dailyEnergyFlow.value)
+        }
+
+        val targetEntityId = _powerMeterDataFlow.value?.energyEntityId ?: lastDetectedEnergyEntityId
+        if (targetEntityId.isNullOrBlank()) {
+            return@withContext Result.success(preferencesManager.dailyEnergyFlow.value)
+        }
+
+        try {
+            val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+            cal.add(Calendar.DAY_OF_YEAR, -days)
+            val isoFormatter = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
+            val isoStart = isoFormatter.format(cal.time)
+
+            val request = Request.Builder()
+                .url("${config.serverUrl}/api/history/period/$isoStart?filter_entity_id=$targetEntityId&minimal_response&no_attributes")
+                .header("Authorization", "Bearer ${config.accessToken}")
+                .header("Content-Type", "application/json")
+                .get()
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    return@withContext Result.success(preferencesManager.dailyEnergyFlow.value)
+                }
+                val body = response.body?.string().orEmpty()
+                val outerArray = JSONArray(body)
+                if (outerArray.length() == 0) {
+                    return@withContext Result.success(preferencesManager.dailyEnergyFlow.value)
+                }
+                val statesArray = outerArray.optJSONArray(0) ?: return@withContext Result.success(preferencesManager.dailyEnergyFlow.value)
+
+                val entries = mutableListOf<Pair<Date, Double>>()
+                val isoParser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
+                    timeZone = TimeZone.getTimeZone("UTC")
+                }
+
+                for (i in 0 until statesArray.length()) {
+                    val stateObj = statesArray.optJSONObject(i) ?: continue
+                    val stateNum = stateObj.optString("state", "").toDoubleOrNull() ?: continue
+                    if (stateNum <= 0.0) continue
+                    val lastUpdatedStr = stateObj.optString("last_updated", "")
+                    val cleanDateStr = if (lastUpdatedStr.length >= 19) lastUpdatedStr.substring(0, 19) else lastUpdatedStr
+                    val parsedDate = try {
+                        isoParser.parse(cleanDateStr)
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (parsedDate != null) {
+                        entries.add(parsedDate to stateNum)
+                    }
+                }
+
+                val localDayFormatter = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+                val groupedByDay = entries.groupBy { localDayFormatter.format(it.first) }
+
+                val parsedRecords = mutableListOf<DailyEnergyRecord>()
+                groupedByDay.forEach { (dayStr, dayEntries) ->
+                    val sorted = dayEntries.sortedBy { it.first }
+                    val startKwh = sorted.first().second
+                    val endKwh = sorted.last().second
+                    val kwhUsed = maxOf(0.0, endKwh - startKwh)
+                    val cost = calculateEstimatedElectricCost(kwhUsed)
+                    parsedRecords.add(
+                        DailyEnergyRecord(
+                            date = dayStr,
+                            dayLabel = dayStr,
+                            startKwh = startKwh,
+                            endKwh = endKwh,
+                            kwhUsed = kwhUsed,
+                            costVnd = cost
+                        )
+                    )
+                }
+
+                val merged = preferencesManager.mergeHistoricalRecords(parsedRecords)
+                Result.success(merged)
+            }
+        } catch (e: Exception) {
+            Result.success(preferencesManager.dailyEnergyFlow.value)
+        }
     }
 
     override fun startRealtimeStream() {
@@ -707,9 +857,18 @@ class HomeAssistantRepositoryImpl(
                 if (!isExcludedFromEnergy && (isEnergyUnit || isEnergyClass || isEnergyName || (entityId.contains("power_consumption") && !entityId.contains("power_consumption_electrical_power")))) {
                     val kwh = if (unit.equals("Wh", true)) stateNum / 1000.0 else stateNum
                     if (kwh >= 0) {
+                        val (calcTodayKwh, calcMonthKwh, _) = preferencesManager.recordEnergyReading(kwh)
+                        val monthCost = calculateEstimatedElectricCost(calcMonthKwh)
+                        val todayCost = calculateDailyCost(calcTodayKwh, calcMonthKwh, monthCost)
+                        val fullEntityId = entityId
                         updated = updated.copy(
-                            dailyKwh = kwh,
-                            estimatedCostVnd = calculateEstimatedElectricCost(kwh)
+                            totalEnergyKwh = kwh,
+                            todayKwh = calcTodayKwh,
+                            monthKwh = calcMonthKwh,
+                            dailyKwh = calcTodayKwh,
+                            todayCostVnd = todayCost,
+                            estimatedCostVnd = monthCost,
+                            energyEntityId = if (updated.energyEntityId.isNullOrBlank()) fullEntityId else updated.energyEntityId
                         )
                         hasRelevantChange = true
                     }
