@@ -1032,11 +1032,11 @@ private fun LightControlCard(
                 if (light.isMiot) {
                     Surface(
                         shape = RoundedCornerShape(6.dp),
-                        color = CyanAccent.copy(alpha = 0.14f)
+                        color = if (light.isLocalLan) CyanAccent.copy(alpha = 0.14f) else EnergyAmber.copy(alpha = 0.14f)
                     ) {
                         Text(
-                            text = if (light.isLocalLan) "⚡ MIoT LAN" else "⚡ MIoT",
-                            color = CyanNeon,
+                            text = if (light.isLocalLan) "⚡ MIoT LAN" else "☁️ MIoT Cloud",
+                            color = if (light.isLocalLan) CyanNeon else EnergyAmber,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)

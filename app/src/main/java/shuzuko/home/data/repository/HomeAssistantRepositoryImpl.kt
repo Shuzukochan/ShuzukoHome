@@ -671,9 +671,8 @@ class HomeAssistantRepositoryImpl(
                             model.startsWith("linp.") ||
                             model.startsWith("ptx.")
 
-                    val isLocalLan = stateUpdater == "lan" ||
-                            attrs.optBoolean("miot_local", false) ||
-                            (lanIp.isNotBlank() && stateUpdater != "cloud")
+                    val isExplicitCloud = stateUpdater == "cloud" || attrs.optBoolean("miot_cloud", false)
+                    val isLocalLan = isXiaomiMiot && !isExplicitCloud
 
                     val stateStr = obj.optString("state", "").lowercase()
                     val isOn = stateStr == "on"

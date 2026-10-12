@@ -132,11 +132,11 @@ fun LightDetailDialog(
                         if (light.isMiot) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = CyanAccent.copy(alpha = 0.15f)
+                                color = if (light.isLocalLan) CyanAccent.copy(alpha = 0.15f) else EnergyAmber.copy(alpha = 0.15f)
                             ) {
                                 Text(
-                                    text = if (light.isLocalLan) "⚡ MIoT LAN (Tức thì)" else "⚡ Xiaomi MIoT",
-                                    color = CyanNeon,
+                                    text = if (light.isLocalLan) "⚡ MIoT LAN (Tức thì)" else "☁️ MIoT (Cloud)",
+                                    color = if (light.isLocalLan) CyanNeon else EnergyAmber,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
