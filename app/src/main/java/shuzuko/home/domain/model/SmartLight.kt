@@ -11,5 +11,11 @@ data class SmartLight(
     val isLocalLan: Boolean = false,
     val miotModel: String? = null,
     val colorTemp: Int? = null,
-    val rgbColor: List<Int>? = null
+    val colorTempKelvin: Int? = null,
+    val minKelvin: Int = 1700,
+    val maxKelvin: Int = 6500,
+    val rgbColor: List<Int>? = null,
+    val supportsColorTemp: Boolean = false,
+    val supportsRgb: Boolean = false,
+    val colorMode: String? = null
 )

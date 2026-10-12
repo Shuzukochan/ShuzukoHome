@@ -23,6 +23,8 @@ interface HomeAssistantRepository {
     suspend fun fetchLights(): Result<List<SmartLight>>
     suspend fun toggleLight(entityId: String, turnOn: Boolean): Result<Boolean>
     suspend fun setLightBrightness(entityId: String, brightness: Float): Result<Boolean>
+    suspend fun setLightColorTemp(entityId: String, kelvin: Int): Result<Boolean>
+    suspend fun setLightRgbColor(entityId: String, red: Int, green: Int, blue: Int): Result<Boolean>
     suspend fun turnAllLights(turnOn: Boolean): Result<Boolean>
     fun startRealtimeStream()
     fun stopRealtimeStream()

@@ -731,6 +731,50 @@ class HomeAssistantRepositoryImpl(
                     val brightness = if (brightnessRaw > 0) (brightnessRaw / 255.0f).coerceIn(0.01f, 1.0f) else 1.0f
                     val room = detectRoom(friendlyName, entityId)
 
+                    // Phân tích chế độ màu RGB và nhiệt độ màu (CCT)
+                    val supportedColorModes = attrs.optJSONArray("supported_color_modes")
+                    val supportedFeatures = attrs.optInt("supported_features", 0)
+
+                    val hasColorTempMode = if (supportedColorModes != null) {
+                        (0 until supportedColorModes.length()).any { supportedColorModes.optString(it) == "color_temp" }
+                    } else {
+                        (supportedFeatures and 2) != 0 || attrs.has("color_temp") || attrs.has("color_temp_kelvin")
+                    }
+
+                    val hasRgbMode = if (supportedColorModes != null) {
+                        (0 until supportedColorModes.length()).any {
+                            val m = supportedColorModes.optString(it).lowercase()
+                            m == "rgb" || m == "rgbw" || m == "rgbww" || m == "hs" || m == "xy"
+                        }
+                    } else {
+                        (supportedFeatures and 16) != 0 || attrs.has("rgb_color") || attrs.has("hs_color")
+                    }
+
+                    val isKnownColorBulb = model.contains("color") || model.contains("bulb") ||
+                            fnLower.contains("bulb essential") || fnLower.contains("đèn gác") || entityIdLower.contains("den_gac")
+
+                    val supportsColorTemp = isLightDomain && (hasColorTempMode || isKnownColorBulb)
+                    val supportsRgb = isLightDomain && (hasRgbMode || isKnownColorBulb)
+
+                    val colorTempKelvin = attrs.optInt("color_temp_kelvin", -1).takeIf { it > 0 }
+                        ?: (attrs.optInt("color_temp", -1).takeIf { it > 0 }?.let { 1_000_000 / it })
+                        ?: 4000
+
+                    val minK = attrs.optInt("min_color_temp_kelvin", -1).takeIf { it > 0 }
+                        ?: (attrs.optInt("max_mireds", -1).takeIf { it > 0 }?.let { 1_000_000 / it })
+                        ?: 1700
+
+                    val maxK = attrs.optInt("max_color_temp_kelvin", -1).takeIf { it > 0 }
+                        ?: (attrs.optInt("min_mireds", -1).takeIf { it > 0 }?.let { 1_000_000 / it })
+                        ?: 6500
+
+                    val rgbArr = attrs.optJSONArray("rgb_color")
+                    val currentRgb = if (rgbArr != null && rgbArr.length() >= 3) {
+                        listOf(rgbArr.optInt(0, 255), rgbArr.optInt(1, 255), rgbArr.optInt(2, 255))
+                    } else null
+
+                    val colorMode = attrs.optString("color_mode", if (supportsRgb) "rgb" else "color_temp")
+
                     val lightItem = SmartLight(
                         id = entityId,
                         name = if (friendlyName.isNotBlank()) friendlyName else entityId,
@@ -740,7 +784,15 @@ class HomeAssistantRepositoryImpl(
                         supportsBrightness = supportsBrightness,
                         isMiot = isXiaomiMiot,
                         isLocalLan = isLocalLan,
-                        miotModel = if (model.isNotBlank()) model else null
+                        miotModel = if (model.isNotBlank()) model else null,
+                        colorTemp = attrs.optInt("color_temp", -1).takeIf { it > 0 },
+                        colorTempKelvin = colorTempKelvin,
+                        minKelvin = minK,
+                        maxKelvin = maxK,
+                        rgbColor = currentRgb,
+                        supportsColorTemp = supportsColorTemp,
+                        supportsRgb = supportsRgb,
+                        colorMode = colorMode
                     )
 
                     if (isXiaomiMiot) {
@@ -845,6 +897,103 @@ class HomeAssistantRepositoryImpl(
                     Result.success(true)
                 } else {
                     Result.failure(IllegalStateException("Lỗi chỉnh độ sáng: ${response.code}"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun setLightColorTemp(entityId: String, kelvin: Int): Result<Boolean> = withContext(Dispatchers.IO) {
+        val clampedKelvin = kelvin.coerceIn(1700, 6500)
+
+        // Optimistic UI update tức thì (0ms latency)
+        val currentList = _lightsFlow.value.toMutableList()
+        val idx = currentList.indexOfFirst { it.id == entityId }
+        if (idx >= 0) {
+            currentList[idx] = currentList[idx].copy(
+                colorTempKelvin = clampedKelvin,
+                colorMode = "color_temp",
+                isOn = true
+            )
+            _lightsFlow.value = currentList
+        }
+
+        val config = _configFlow.value ?: preferencesManager.haConfigFlow.value
+        if (config == null || !config.isConnected) {
+            return@withContext Result.success(true)
+        }
+
+        try {
+            val jsonBody = JSONObject().apply {
+                put("entity_id", entityId)
+                put("color_temp_kelvin", clampedKelvin)
+                put("color_temp", (1_000_000 / clampedKelvin).toInt())
+            }
+            val requestBody = jsonBody.toString().toRequestBody("application/json".toMediaType())
+
+            val request = Request.Builder()
+                .url("${config.serverUrl}/api/services/light/turn_on")
+                .header("Authorization", "Bearer ${config.accessToken}")
+                .post(requestBody)
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                if (response.isSuccessful) {
+                    Result.success(true)
+                } else {
+                    Result.failure(IllegalStateException("Lỗi đổi nhiệt độ màu: ${response.code}"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun setLightRgbColor(entityId: String, red: Int, green: Int, blue: Int): Result<Boolean> = withContext(Dispatchers.IO) {
+        val r = red.coerceIn(0, 255)
+        val g = green.coerceIn(0, 255)
+        val b = blue.coerceIn(0, 255)
+
+        // Optimistic UI update tức thì (0ms latency)
+        val currentList = _lightsFlow.value.toMutableList()
+        val idx = currentList.indexOfFirst { it.id == entityId }
+        if (idx >= 0) {
+            currentList[idx] = currentList[idx].copy(
+                rgbColor = listOf(r, g, b),
+                colorMode = "rgb",
+                isOn = true
+            )
+            _lightsFlow.value = currentList
+        }
+
+        val config = _configFlow.value ?: preferencesManager.haConfigFlow.value
+        if (config == null || !config.isConnected) {
+            return@withContext Result.success(true)
+        }
+
+        try {
+            val jsonBody = JSONObject().apply {
+                put("entity_id", entityId)
+                put("rgb_color", org.json.JSONArray().apply {
+                    put(r)
+                    put(g)
+                    put(b)
+                })
+            }
+            val requestBody = jsonBody.toString().toRequestBody("application/json".toMediaType())
+
+            val request = Request.Builder()
+                .url("${config.serverUrl}/api/services/light/turn_on")
+                .header("Authorization", "Bearer ${config.accessToken}")
+                .post(requestBody)
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                if (response.isSuccessful) {
+                    Result.success(true)
+                } else {
+                    Result.failure(IllegalStateException("Lỗi đổi màu RGB: ${response.code}"))
                 }
             }
         } catch (e: Exception) {
@@ -1450,9 +1599,24 @@ class HomeAssistantRepositoryImpl(
             val existingIdx = currentLights.indexOfFirst { it.id == entityId }
             if (existingIdx >= 0) {
                 val currentItem = currentLights[existingIdx]
+                val rgbArr = attrs.optJSONArray("rgb_color")
+                val newRgb = if (rgbArr != null && rgbArr.length() >= 3) {
+                    listOf(rgbArr.optInt(0), rgbArr.optInt(1), rgbArr.optInt(2))
+                } else currentItem.rgbColor
+
+                val newKelvin = attrs.optInt("color_temp_kelvin", -1).takeIf { it > 0 }
+                    ?: (attrs.optInt("color_temp", -1).takeIf { it > 0 }?.let { 1_000_000 / it })
+                    ?: currentItem.colorTempKelvin
+
+                val newMode = attrs.optString("color_mode", "").takeIf { it.isNotBlank() }
+                    ?: currentItem.colorMode
+
                 currentLights[existingIdx] = currentItem.copy(
                     isOn = isOn,
-                    brightness = brightnessVal ?: currentItem.brightness
+                    brightness = brightnessVal ?: currentItem.brightness,
+                    rgbColor = newRgb,
+                    colorTempKelvin = newKelvin,
+                    colorMode = newMode
                 )
                 _lightsFlow.value = currentLights
             }

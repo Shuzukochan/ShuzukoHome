@@ -455,6 +455,16 @@ fun HomeScreen(
                     scope.launch {
                         haRepo.setLightBrightness(currentSelected.id, newBrightness)
                     }
+                },
+                onColorTempChange = { kelvin ->
+                    scope.launch {
+                        haRepo.setLightColorTemp(currentSelected.id, kelvin)
+                    }
+                },
+                onRgbColorChange = { r, g, b ->
+                    scope.launch {
+                        haRepo.setLightRgbColor(currentSelected.id, r, g, b)
+                    }
                 }
             )
         }
@@ -1067,6 +1077,17 @@ private fun LightControlCard(
         label = "light_border"
     )
 
+    val bulbActiveColor = remember(light.isOn, light.rgbColor, light.colorTempKelvin, light.colorMode) {
+        if (!light.isOn) textSecondary
+        else if (light.colorMode == "rgb" && light.rgbColor != null && light.rgbColor.size >= 3) {
+            Color(light.rgbColor[0], light.rgbColor[1], light.rgbColor[2])
+        } else if (light.colorTempKelvin != null) {
+            kelvinToColor(light.colorTempKelvin)
+        } else {
+            CyanNeon
+        }
+    }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -1075,7 +1096,7 @@ private fun LightControlCard(
             .border(1.dp, animatedBorder, RoundedCornerShape(20.dp)),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (light.isOn) ElectricBlue.copy(alpha = 0.08f) else cardColor
+            containerColor = if (light.isOn) bulbActiveColor.copy(alpha = 0.08f) else cardColor
         )
     ) {
         Column(
@@ -1094,7 +1115,7 @@ private fun LightControlCard(
                         .size(40.dp)
                         .clip(CircleShape)
                         .background(
-                            if (light.isOn) ElectricBlue.copy(alpha = 0.2f)
+                            if (light.isOn) bulbActiveColor.copy(alpha = 0.22f)
                             else textSecondary.copy(alpha = 0.12f)
                         ),
                     contentAlignment = Alignment.Center
@@ -1102,7 +1123,7 @@ private fun LightControlCard(
                     Icon(
                         imageVector = Icons.Rounded.Lightbulb,
                         contentDescription = null,
-                        tint = if (light.isOn) ElectricBlue else textSecondary,
+                        tint = bulbActiveColor,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -1145,18 +1166,51 @@ private fun LightControlCard(
                     modifier = Modifier.weight(1f, fill = false)
                 )
 
-                if (light.isMiot) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = if (light.isLocalLan) CyanAccent.copy(alpha = 0.14f) else EnergyAmber.copy(alpha = 0.14f)
-                    ) {
-                        Text(
-                            text = if (light.isLocalLan) "⚡ MIoT LAN" else "☁️ MIoT Cloud",
-                            color = if (light.isLocalLan) CyanNeon else EnergyAmber,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                        )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (light.supportsRgb) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = Color(0xFFD500F9).copy(alpha = 0.15f)
+                        ) {
+                            Text(
+                                text = "🎨 RGB",
+                                color = Color(0xFFD500F9),
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                            )
+                        }
+                    } else if (light.supportsColorTemp) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = EnergyAmber.copy(alpha = 0.15f)
+                        ) {
+                            Text(
+                                text = "☀️ CCT",
+                                color = EnergyAmber,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    if (light.isMiot) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = if (light.isLocalLan) CyanAccent.copy(alpha = 0.14f) else EnergyAmber.copy(alpha = 0.14f)
+                        ) {
+                            Text(
+                                text = if (light.isLocalLan) "⚡ MIoT LAN" else "☁️ MIoT",
+                                color = if (light.isLocalLan) CyanNeon else EnergyAmber,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                            )
+                        }
                     }
                 }
             }
