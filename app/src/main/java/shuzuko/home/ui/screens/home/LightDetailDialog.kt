@@ -81,12 +81,30 @@ fun LightDetailDialog(
     }
 
     var localIsOn by remember(light.id) { mutableStateOf(light.isOn) }
-    LaunchedEffect(light.isOn) {
-        localIsOn = light.isOn
+
+    var lastNonZeroBrightness by remember(light.id) {
+        mutableFloatStateOf(if (light.brightness > 0.05f) light.brightness else 0.8f)
     }
 
-    // --- State điều khiển cục bộ (Local State) 120 FPS siêu mượt mà ---
-    var localBrightness by remember(light.id) { mutableFloatStateOf(light.brightness) }
+    var localBrightness by remember(light.id) {
+        mutableFloatStateOf(if (light.isOn) (if (light.brightness > 0.05f) light.brightness else 0.8f) else 0f)
+    }
+
+    var isDraggingBrightness by remember { mutableStateOf(false) }
+
+    LaunchedEffect(light.isOn, light.brightness) {
+        if (!isDraggingBrightness) {
+            localIsOn = light.isOn
+            if (light.isOn) {
+                val b = if (light.brightness > 0.05f) light.brightness else 0.8f
+                localBrightness = b
+                lastNonZeroBrightness = b
+            } else {
+                localBrightness = 0f
+            }
+        }
+    }
+
     var localKelvin by remember(light.id) {
         mutableFloatStateOf((light.colorTempKelvin ?: 4000).toFloat())
     }
@@ -267,8 +285,8 @@ fun LightDetailDialog(
                 )
 
                 Text(
-                    text = if (localIsOn) "Đang bật (${(localBrightness * 100).toInt()}%)" else "Đang tắt",
-                    color = if (localIsOn) CyanNeon else textSecondary,
+                    text = if (localIsOn && localBrightness > 0f) "Đang bật (${(localBrightness * 100).toInt()}%)" else "Đang tắt",
+                    color = if (localIsOn && localBrightness > 0f) CyanNeon else textSecondary,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Medium
                 )
@@ -307,9 +325,20 @@ fun LightDetailDialog(
 
                         Switch(
                             checked = localIsOn,
-                            onCheckedChange = {
-                                localIsOn = it
-                                onToggle(it)
+                            onCheckedChange = { turnOn ->
+                                localIsOn = turnOn
+                                if (turnOn) {
+                                    val b = if (localBrightness > 0.05f) localBrightness else lastNonZeroBrightness
+                                    localBrightness = b
+                                    onToggle(true)
+                                    onBrightnessChange(b)
+                                } else {
+                                    if (localBrightness > 0.05f) {
+                                        lastNonZeroBrightness = localBrightness
+                                    }
+                                    localBrightness = 0f
+                                    onToggle(false)
+                                }
                             },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.White,
@@ -344,8 +373,8 @@ fun LightDetailDialog(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "${if (localIsOn) (localBrightness * 100).toInt() else 0}%",
-                                    color = CyanNeon,
+                                    text = "${(localBrightness * 100).toInt()}%",
+                                    color = if (localIsOn && localBrightness > 0f) CyanNeon else textSecondary,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.ExtraBold
                                 )
@@ -365,23 +394,34 @@ fun LightDetailDialog(
                                 )
 
                                 Slider(
-                                    value = if (localIsOn) localBrightness else 0.5f,
+                                    value = localBrightness,
                                     onValueChange = { newB ->
+                                        isDraggingBrightness = true
                                         localBrightness = newB
-                                        if (!localIsOn && newB > 0f) {
+                                        if (newB > 0.01f) {
+                                            lastNonZeroBrightness = newB
                                             localIsOn = true
-                                            onToggle(true)
+                                        } else {
+                                            localIsOn = false
                                         }
                                     },
                                     onValueChangeFinished = {
-                                        onBrightnessChange(localBrightness)
+                                        isDraggingBrightness = false
+                                        if (localBrightness <= 0.01f) {
+                                            localBrightness = 0f
+                                            localIsOn = false
+                                            onToggle(false)
+                                        } else {
+                                            localIsOn = true
+                                            onBrightnessChange(localBrightness)
+                                        }
                                     },
                                     enabled = true,
                                     modifier = Modifier
                                         .weight(1f)
                                         .padding(horizontal = 8.dp),
                                     colors = SliderDefaults.colors(
-                                        thumbColor = CyanNeon,
+                                        thumbColor = if (localIsOn && localBrightness > 0f) CyanNeon else textSecondary,
                                         activeTrackColor = CyanAccent,
                                         inactiveTrackColor = textSecondary.copy(alpha = 0.25f)
                                     )
@@ -390,7 +430,7 @@ fun LightDetailDialog(
                                 Icon(
                                     imageVector = Icons.Rounded.LightMode,
                                     contentDescription = null,
-                                    tint = CyanNeon,
+                                    tint = if (localIsOn && localBrightness > 0f) CyanNeon else textSecondary.copy(alpha = 0.6f),
                                     modifier = Modifier.size(20.dp)
                                 )
                             }

@@ -728,7 +728,7 @@ class HomeAssistantRepositoryImpl(
                     val supportsBrightness = isLightDomain && (
                         brightnessRaw >= 0 || (attrs.optJSONArray("supported_color_modes")?.length() ?: 0) > 1
                     )
-                    val brightness = if (brightnessRaw > 0) (brightnessRaw / 255.0f).coerceIn(0.01f, 1.0f) else 1.0f
+                    val brightness = if (brightnessRaw > 0) (brightnessRaw / 255.0f).coerceIn(0.01f, 1.0f) else (if (isOn) 1.0f else 0.0f)
                     val room = detectRoom(friendlyName, entityId)
 
                     // Phân tích chế độ màu RGB và nhiệt độ màu (CCT)
@@ -823,7 +823,9 @@ class HomeAssistantRepositoryImpl(
         val currentList = _lightsFlow.value.toMutableList()
         val idx = currentList.indexOfFirst { it.id == entityId }
         if (idx >= 0) {
-            currentList[idx] = currentList[idx].copy(isOn = turnOn)
+            val prev = currentList[idx]
+            val newBrightness = if (turnOn) (if (prev.brightness > 0.05f) prev.brightness else 0.8f) else 0.0f
+            currentList[idx] = currentList[idx].copy(isOn = turnOn, brightness = newBrightness)
             _lightsFlow.value = currentList
         }
 
@@ -861,12 +863,15 @@ class HomeAssistantRepositoryImpl(
 
     override suspend fun setLightBrightness(entityId: String, brightness: Float): Result<Boolean> = withContext(Dispatchers.IO) {
         val clamped = brightness.coerceIn(0.0f, 1.0f)
-        val shouldBeOn = clamped > 0.0f
+        val shouldBeOn = clamped > 0.01f
 
         val currentList = _lightsFlow.value.toMutableList()
         val idx = currentList.indexOfFirst { it.id == entityId }
         if (idx >= 0) {
-            currentList[idx] = currentList[idx].copy(brightness = clamped, isOn = shouldBeOn)
+            currentList[idx] = currentList[idx].copy(
+                brightness = if (shouldBeOn) clamped else 0.0f,
+                isOn = shouldBeOn
+            )
             _lightsFlow.value = currentList
         }
 
@@ -1613,7 +1618,7 @@ class HomeAssistantRepositoryImpl(
 
                 currentLights[existingIdx] = currentItem.copy(
                     isOn = isOn,
-                    brightness = brightnessVal ?: currentItem.brightness,
+                    brightness = if (isOn) (brightnessVal ?: (if (currentItem.brightness > 0.05f) currentItem.brightness else 0.8f)) else 0.0f,
                     rgbColor = newRgb,
                     colorTempKelvin = newKelvin,
                     colorMode = newMode

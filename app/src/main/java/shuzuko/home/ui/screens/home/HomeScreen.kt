@@ -1089,12 +1089,25 @@ private fun LightControlCard(
         }
     }
 
-    var localBrightness by remember(light.id) { mutableFloatStateOf(light.brightness) }
+    var lastNonZeroBrightness by remember(light.id) {
+        mutableFloatStateOf(if (light.brightness > 0.05f) light.brightness else 0.8f)
+    }
+
+    var localBrightness by remember(light.id) {
+        mutableFloatStateOf(if (light.isOn) (if (light.brightness > 0.05f) light.brightness else 0.8f) else 0f)
+    }
+
     var isDraggingBrightness by remember { mutableStateOf(false) }
 
-    LaunchedEffect(light.brightness) {
+    LaunchedEffect(light.isOn, light.brightness) {
         if (!isDraggingBrightness) {
-            localBrightness = light.brightness
+            if (light.isOn) {
+                val b = if (light.brightness > 0.05f) light.brightness else 0.8f
+                localBrightness = b
+                lastNonZeroBrightness = b
+            } else {
+                localBrightness = 0f
+            }
         }
     }
 
@@ -1140,7 +1153,20 @@ private fun LightControlCard(
 
                 Switch(
                     checked = light.isOn,
-                    onCheckedChange = { onToggle(it) },
+                    onCheckedChange = { turnOn ->
+                        if (turnOn) {
+                            val b = if (localBrightness > 0.05f) localBrightness else lastNonZeroBrightness
+                            localBrightness = b
+                            onToggle(true)
+                            onBrightnessChange(b)
+                        } else {
+                            if (localBrightness > 0.05f) {
+                                lastNonZeroBrightness = localBrightness
+                            }
+                            localBrightness = 0f
+                            onToggle(false)
+                        }
+                    },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.White,
                         checkedTrackColor = ElectricBlue,
@@ -1201,27 +1227,38 @@ private fun LightControlCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Slider(
-                        value = if (light.isOn || isDraggingBrightness) localBrightness else 0f,
+                        value = localBrightness,
                         onValueChange = { newB ->
                             isDraggingBrightness = true
                             localBrightness = newB
+                            if (newB > 0.01f) {
+                                lastNonZeroBrightness = newB
+                            }
                         },
                         onValueChangeFinished = {
                             isDraggingBrightness = false
-                            onBrightnessChange(localBrightness)
+                            if (localBrightness <= 0.01f) {
+                                localBrightness = 0f
+                                onToggle(false)
+                            } else {
+                                if (!light.isOn) {
+                                    onToggle(true)
+                                }
+                                onBrightnessChange(localBrightness)
+                            }
                         },
-                        enabled = light.isOn,
+                        enabled = true,
                         modifier = Modifier.weight(1f),
                         colors = SliderDefaults.colors(
-                            thumbColor = CyanNeon,
+                            thumbColor = if (light.isOn || localBrightness > 0f) CyanNeon else textSecondary,
                             activeTrackColor = CyanAccent,
                             inactiveTrackColor = textSecondary.copy(alpha = 0.25f)
                         )
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "${if (light.isOn || isDraggingBrightness) (localBrightness * 100).toInt() else 0}%",
-                        color = textSecondary,
+                        text = "${(localBrightness * 100).toInt()}%",
+                        color = if (light.isOn || localBrightness > 0f) textSecondary else textSecondary.copy(alpha = 0.5f),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold
                     )
