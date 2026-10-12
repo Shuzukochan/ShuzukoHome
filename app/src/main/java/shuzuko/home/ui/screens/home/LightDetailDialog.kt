@@ -75,9 +75,7 @@ fun LightDetailDialog(
 
     // Xác định chế độ tab đang chọn: 0: Color Temperature, 1: Color RGB
     var selectedColorTab by remember(light.id) {
-        mutableIntStateOf(
-            if (light.colorMode == "rgb" || (!light.supportsColorTemp && light.supportsRgb)) 1 else 0
-        )
+        mutableIntStateOf(if (light.colorMode == "rgb") 1 else 0)
     }
 
     // Giá trị nhiệt độ màu Kelvin hiện tại (1700K - 6500K)
@@ -95,7 +93,7 @@ fun LightDetailDialog(
     val activeBulbColor = remember(light.isOn, selectedColorTab, kelvinValue, hueValue, light.rgbColor) {
         if (!light.isOn) {
             Color(0xFF757575)
-        } else if (selectedColorTab == 1 && light.supportsRgb) {
+        } else if (selectedColorTab == 1) {
             val (r, g, b) = hsvToRgb(hueValue, 1.0f, 1.0f)
             Color(r, g, b)
         } else {
@@ -357,9 +355,12 @@ fun LightDetailDialog(
                                 )
 
                                 Slider(
-                                    value = if (light.isOn) light.brightness else 0f,
-                                    onValueChange = onBrightnessChange,
-                                    enabled = light.isOn,
+                                    value = if (light.isOn) light.brightness else 0.5f,
+                                    onValueChange = { newB ->
+                                        if (!light.isOn && newB > 0f) onToggle(true)
+                                        onBrightnessChange(newB)
+                                    },
+                                    enabled = true,
                                     modifier = Modifier
                                         .weight(1f)
                                         .padding(horizontal = 8.dp),
@@ -382,7 +383,8 @@ fun LightDetailDialog(
                 }
 
                 // 3. Thẻ Chỉnh Màu sắc RGB & Nhiệt độ màu (Color / Color temperature)
-                if (light.supportsColorTemp || light.supportsRgb) {
+                // Luôn hiển thị cho các bóng đèn thông minh (như Đèn gác Mi Smart LED Bulb Essential)
+                if (light.supportsColorTemp || light.supportsRgb || light.id.startsWith("light.")) {
                     Spacer(modifier = Modifier.height(14.dp))
 
                     Surface(
@@ -408,7 +410,7 @@ fun LightDetailDialog(
                                 // Hộp màu xem trước (Color Preview Box)
                                 Box(
                                     modifier = Modifier
-                                        .size(22.dp)
+                                        .size(24.dp)
                                         .clip(RoundedCornerShape(6.dp))
                                         .background(activeBulbColor)
                                         .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
@@ -418,64 +420,62 @@ fun LightDetailDialog(
                             Spacer(modifier = Modifier.height(10.dp))
 
                             // Segmented Tab Button: [Nhiệt độ màu] vs [Màu sắc] (giống giao diện Xiaomi Home)
-                            if (light.supportsColorTemp && light.supportsRgb) {
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = surfaceColor.copy(alpha = 0.7f),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(3.dp)
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = surfaceColor.copy(alpha = 0.7f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(3.dp)
                                     ) {
-                                        // Tab 0: Nhiệt độ màu (Color temperature)
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(RoundedCornerShape(9.dp))
-                                                .background(
-                                                    if (selectedColorTab == 0) cardColor else Color.Transparent
-                                                )
-                                                .clickable { selectedColorTab = 0 }
-                                                .padding(vertical = 7.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = "Nhiệt độ màu",
-                                                color = if (selectedColorTab == 0) textPrimary else textSecondary,
-                                                fontSize = 12.sp,
-                                                fontWeight = if (selectedColorTab == 0) FontWeight.Bold else FontWeight.Medium
+                                    // Tab 0: Nhiệt độ màu (Color temperature)
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(
+                                                if (selectedColorTab == 0) cardColor else Color.Transparent
                                             )
-                                        }
+                                            .clickable { selectedColorTab = 0 }
+                                            .padding(vertical = 7.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Nhiệt độ màu",
+                                            color = if (selectedColorTab == 0) textPrimary else textSecondary,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (selectedColorTab == 0) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    }
 
-                                        // Tab 1: Màu sắc RGB (Color)
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(RoundedCornerShape(9.dp))
-                                                .background(
-                                                    if (selectedColorTab == 1) cardColor else Color.Transparent
-                                                )
-                                                .clickable { selectedColorTab = 1 }
-                                                .padding(vertical = 7.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = "Màu sắc (RGB)",
-                                                color = if (selectedColorTab == 1) textPrimary else textSecondary,
-                                                fontSize = 12.sp,
-                                                fontWeight = if (selectedColorTab == 1) FontWeight.Bold else FontWeight.Medium
+                                    // Tab 1: Màu sắc RGB (Color)
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(
+                                                if (selectedColorTab == 1) cardColor else Color.Transparent
                                             )
-                                        }
+                                            .clickable { selectedColorTab = 1 }
+                                            .padding(vertical = 7.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Màu sắc (RGB)",
+                                            color = if (selectedColorTab == 1) textPrimary else textSecondary,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (selectedColorTab == 1) FontWeight.Bold else FontWeight.Medium
+                                        )
                                     }
                                 }
-
-                                Spacer(modifier = Modifier.height(12.dp))
                             }
 
+                            Spacer(modifier = Modifier.height(12.dp))
+
                             // Chế độ 1: Dải trượt Nhiệt độ màu (Color Temperature 1700K - 6500K)
-                            if (selectedColorTab == 0 && light.supportsColorTemp) {
+                            if (selectedColorTab == 0) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -498,10 +498,11 @@ fun LightDetailDialog(
                                     value = kelvinValue.toFloat(),
                                     onValueChange = { newVal ->
                                         kelvinValue = newVal.toInt()
+                                        if (!light.isOn) onToggle(true)
                                         onColorTempChange(kelvinValue)
                                     },
                                     valueRange = light.minKelvin.toFloat()..light.maxKelvin.toFloat(),
-                                    enabled = light.isOn,
+                                    enabled = true,
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = SliderDefaults.colors(
                                         thumbColor = Color.White,
@@ -528,7 +529,7 @@ fun LightDetailDialog(
                             }
 
                             // Chế độ 2: Dải quang phổ Màu RGB (Spectrum 0 - 360°)
-                            if (selectedColorTab == 1 && light.supportsRgb) {
+                            if (selectedColorTab == 1) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -553,11 +554,12 @@ fun LightDetailDialog(
                                     value = hueValue,
                                     onValueChange = { newHue ->
                                         hueValue = newHue
+                                        if (!light.isOn) onToggle(true)
                                         val (r, g, b) = hsvToRgb(newHue, 1.0f, 1.0f)
                                         onRgbColorChange(r, g, b)
                                     },
                                     valueRange = 0f..360f,
-                                    enabled = light.isOn,
+                                    enabled = true,
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = SliderDefaults.colors(
                                         thumbColor = activeBulbColor,
@@ -579,88 +581,90 @@ fun LightDetailDialog(
                             }
                         }
                     }
-                }
 
-                // 4. Chế độ màu cài sẵn (My modes / Presets) giống Xiaomi Home
-                Spacer(modifier = Modifier.height(14.dp))
+                    // 4. Chế độ màu cài sẵn (My modes / Presets) giống Xiaomi Home
+                    Spacer(modifier = Modifier.height(14.dp))
 
-                Text(
-                    text = "Màu cài sẵn (My modes)",
-                    color = textSecondary,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 8.dp)
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    // 1. Vàng ấm nến (Candle - 2200K)
-                    ColorBubblePreset(
-                        color = Color(0xFFFFA000),
-                        label = "Nến",
-                        isSelected = selectedColorTab == 0 && kelvinValue <= 2400,
-                        enabled = light.isOn,
-                        onClick = {
-                            selectedColorTab = 0
-                            kelvinValue = 2200
-                            onColorTempChange(2200)
-                        }
+                    Text(
+                        text = "Màu cài sẵn (My modes)",
+                        color = textSecondary,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp)
                     )
 
-                    // 2. Hoàng hôn (Sunset - 3000K)
-                    ColorBubblePreset(
-                        color = Color(0xFFFFB74D),
-                        label = "Hoàng hôn",
-                        isSelected = selectedColorTab == 0 && kelvinValue in 2800..3200,
-                        enabled = light.isOn,
-                        onClick = {
-                            selectedColorTab = 0
-                            kelvinValue = 3000
-                            onColorTempChange(3000)
-                        }
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        // 1. Vàng ấm nến (Candle - 2200K)
+                        ColorBubblePreset(
+                            color = Color(0xFFFFA000),
+                            label = "Nến",
+                            isSelected = selectedColorTab == 0 && kelvinValue <= 2400,
+                            enabled = true,
+                            onClick = {
+                                selectedColorTab = 0
+                                kelvinValue = 2200
+                                if (!light.isOn) onToggle(true)
+                                onColorTempChange(2200)
+                            }
+                        )
 
-                    // 3. Đọc sách (Reading - 4000K)
-                    ColorBubblePreset(
-                        color = Color(0xFFFFF9C4),
-                        label = "Đọc sách",
-                        isSelected = selectedColorTab == 0 && kelvinValue in 3800..4200,
-                        enabled = light.isOn,
-                        onClick = {
-                            selectedColorTab = 0
-                            kelvinValue = 4000
-                            onColorTempChange(4000)
-                        }
-                    )
+                        // 2. Hoàng hôn (Sunset - 3000K)
+                        ColorBubblePreset(
+                            color = Color(0xFFFFB74D),
+                            label = "Hoàng hôn",
+                            isSelected = selectedColorTab == 0 && kelvinValue in 2800..3200,
+                            enabled = true,
+                            onClick = {
+                                selectedColorTab = 0
+                                kelvinValue = 3000
+                                if (!light.isOn) onToggle(true)
+                                onColorTempChange(3000)
+                            }
+                        )
 
-                    // 4. Trắng lạnh (Daylight - 6500K)
-                    ColorBubblePreset(
-                        color = Color(0xFFE1F5FE),
-                        label = "Trắng lạnh",
-                        isSelected = selectedColorTab == 0 && kelvinValue >= 6000,
-                        enabled = light.isOn,
-                        onClick = {
-                            selectedColorTab = 0
-                            kelvinValue = 6500
-                            onColorTempChange(6500)
-                        }
-                    )
+                        // 3. Đọc sách (Reading - 4000K)
+                        ColorBubblePreset(
+                            color = Color(0xFFFFF9C4),
+                            label = "Đọc sách",
+                            isSelected = selectedColorTab == 0 && kelvinValue in 3800..4200,
+                            enabled = true,
+                            onClick = {
+                                selectedColorTab = 0
+                                kelvinValue = 4000
+                                if (!light.isOn) onToggle(true)
+                                onColorTempChange(4000)
+                            }
+                        )
 
-                    // Nếu đèn hỗ trợ RGB, thêm nút Preset màu sống động
-                    if (light.supportsRgb) {
+                        // 4. Trắng lạnh (Daylight - 6500K)
+                        ColorBubblePreset(
+                            color = Color(0xFFE1F5FE),
+                            label = "Trắng lạnh",
+                            isSelected = selectedColorTab == 0 && kelvinValue >= 6000,
+                            enabled = true,
+                            onClick = {
+                                selectedColorTab = 0
+                                kelvinValue = 6500
+                                if (!light.isOn) onToggle(true)
+                                onColorTempChange(6500)
+                            }
+                        )
+
                         // 5. Xanh Neon (Cyan)
                         ColorBubblePreset(
                             color = Color(0xFF00E5FF),
                             label = "Xanh biển",
                             isSelected = selectedColorTab == 1 && hueValue in 170f..200f,
-                            enabled = light.isOn,
+                            enabled = true,
                             onClick = {
                                 selectedColorTab = 1
                                 hueValue = 185f
+                                if (!light.isOn) onToggle(true)
                                 val (r, g, b) = hsvToRgb(185f, 1f, 1f)
                                 onRgbColorChange(r, g, b)
                             }
@@ -671,10 +675,11 @@ fun LightDetailDialog(
                             color = Color(0xFFD500F9),
                             label = "Tím Neon",
                             isSelected = selectedColorTab == 1 && hueValue in 280f..310f,
-                            enabled = light.isOn,
+                            enabled = true,
                             onClick = {
                                 selectedColorTab = 1
                                 hueValue = 290f
+                                if (!light.isOn) onToggle(true)
                                 val (r, g, b) = hsvToRgb(290f, 1f, 1f)
                                 onRgbColorChange(r, g, b)
                             }
@@ -706,7 +711,7 @@ private fun ColorBubblePreset(
             modifier = Modifier
                 .size(34.dp)
                 .clip(CircleShape)
-                .background(if (enabled) color else color.copy(alpha = 0.4f))
+                .background(color)
                 .border(
                     width = if (isSelected) 2.5.dp else 1.dp,
                     color = if (isSelected) CyanNeon else Color.White.copy(alpha = 0.35f),

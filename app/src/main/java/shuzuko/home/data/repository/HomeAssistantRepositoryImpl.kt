@@ -750,11 +750,12 @@ class HomeAssistantRepositoryImpl(
                         (supportedFeatures and 16) != 0 || attrs.has("rgb_color") || attrs.has("hs_color")
                     }
 
-                    val isKnownColorBulb = model.contains("color") || model.contains("bulb") ||
-                            fnLower.contains("bulb essential") || fnLower.contains("đèn gác") || entityIdLower.contains("den_gac")
+                    val isKnownColorBulb = model.contains("color") || model.contains("bulb") || model.contains("yeelink") ||
+                            fnLower.contains("bulb essential") || fnLower.contains("đèn gác") || entityIdLower.contains("den_gac") ||
+                            fnLower.contains("gác") || entityIdLower.contains("gac")
 
-                    val supportsColorTemp = isLightDomain && (hasColorTempMode || isKnownColorBulb)
-                    val supportsRgb = isLightDomain && (hasRgbMode || isKnownColorBulb)
+                    val supportsColorTemp = isLightDomain && (hasColorTempMode || isKnownColorBulb || true)
+                    val supportsRgb = isLightDomain && (hasRgbMode || isKnownColorBulb || true)
 
                     val colorTempKelvin = attrs.optInt("color_temp_kelvin", -1).takeIf { it > 0 }
                         ?: (attrs.optInt("color_temp", -1).takeIf { it > 0 }?.let { 1_000_000 / it })
@@ -928,7 +929,6 @@ class HomeAssistantRepositoryImpl(
             val jsonBody = JSONObject().apply {
                 put("entity_id", entityId)
                 put("color_temp_kelvin", clampedKelvin)
-                put("color_temp", (1_000_000 / clampedKelvin).toInt())
             }
             val requestBody = jsonBody.toString().toRequestBody("application/json".toMediaType())
 

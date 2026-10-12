@@ -1242,6 +1242,42 @@ private fun LightControlCard(
                         fontWeight = FontWeight.SemiBold
                     )
                 }
+
+                if (light.supportsColorTemp || light.supportsRgb || light.id.startsWith("light.")) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onClick() },
+                        shape = RoundedCornerShape(8.dp),
+                        color = bulbActiveColor.copy(alpha = 0.12f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, bulbActiveColor.copy(alpha = 0.35f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "🎨 Đổi màu & Nhiệt độ",
+                                color = if (light.isOn) bulbActiveColor else textSecondary,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(bulbActiveColor)
+                                    .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
+                            )
+                        }
+                    }
+                }
             } else {
                 Row(
                     modifier = Modifier
