@@ -53,8 +53,15 @@ class HomeAssistantRepositoryImpl(
     private val _powerMeterDataFlow = MutableStateFlow<PowerMeterData?>(null)
     override val powerMeterDataFlow: StateFlow<PowerMeterData?> = _powerMeterDataFlow.asStateFlow()
 
-    override val dailyEnergyHistoryFlow: StateFlow<List<DailyEnergyRecord>> = preferencesManager.dailyEnergyFlow
+    // Bộ nhớ RAM tạm thời trong phiên làm việc hiện tại của App (HOÀN TOÀN KHÔNG LƯU BỘ NHỚ MÁY, mất khi thoát app)
+    private val _dailyEnergyHistoryFlow = MutableStateFlow<List<DailyEnergyRecord>>(emptyList())
+    override val dailyEnergyHistoryFlow: StateFlow<List<DailyEnergyRecord>> = _dailyEnergyHistoryFlow.asStateFlow()
+
     private var lastDetectedEnergyEntityId: String? = null
+    private var ramTodayStartKwh: Double? = null
+    private var ramTodayDate: String = ""
+    private var ramMonthStartKwh: Double? = null
+    private var ramMonthDate: String = ""
 
     init {
         _configFlow.value = preferencesManager.haConfigFlow.value
@@ -359,16 +366,32 @@ class HomeAssistantRepositoryImpl(
                 val finalPowerWatts = detectedPowerWatts ?: 0.0
                 val finalEnergyKwh = detectedEnergyKwh ?: 0.0
 
-                // Tách biệt điện năng tiêu thụ Hôm nay và Tháng này
-                val (calcTodayKwh, calcMonthKwh, _) = if (finalEnergyKwh > 0.0) {
-                    preferencesManager.recordEnergyReading(finalEnergyKwh)
-                } else {
-                    Triple(0.0, 0.0, preferencesManager.dailyEnergyFlow.value)
-                }
-                val finalTodayKwh = detectedTodayKwh ?: calcTodayKwh
-                val finalMonthKwh = detectedMonthKwh ?: calcMonthKwh
+                val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+                val currentMonthStr = SimpleDateFormat("yyyy-MM", Locale.getDefault()).format(Date())
 
-                // Tiền điện ước tính tháng theo bậc thang EVN cho số kWh của tháng
+                // 1. Tách biệt Hôm nay: Ưu tiên sensor Utility Meter trên HA nếu có; hoặc tính từ mốc 00:00 của HA History trong RAM
+                val finalTodayKwh = if (detectedTodayKwh != null) {
+                    detectedTodayKwh
+                } else if (ramTodayStartKwh != null && ramTodayDate == todayStr) {
+                    maxOf(0.0, finalEnergyKwh - ramTodayStartKwh!!)
+                } else {
+                    ramTodayStartKwh = finalEnergyKwh
+                    ramTodayDate = todayStr
+                    0.0
+                }
+
+                // 2. Tách biệt Tháng này: Ưu tiên sensor Utility Meter trên HA nếu có; hoặc tính từ mốc đầu tháng của HA History trong RAM
+                val finalMonthKwh = if (detectedMonthKwh != null) {
+                    detectedMonthKwh
+                } else if (ramMonthStartKwh != null && ramMonthDate == currentMonthStr) {
+                    maxOf(0.0, finalEnergyKwh - ramMonthStartKwh!!)
+                } else {
+                    ramMonthStartKwh = finalEnergyKwh
+                    ramMonthDate = currentMonthStr
+                    0.0
+                }
+
+                // Tiền điện ước tính tháng theo bậc thang EVN cho số kWh thực tế của tháng
                 val monthCost = calculateEstimatedElectricCost(finalMonthKwh)
                 // Tiền điện hôm nay ước tính
                 val todayCost = calculateDailyCost(finalTodayKwh, finalMonthKwh, monthCost)
@@ -578,12 +601,12 @@ class HomeAssistantRepositoryImpl(
     override suspend fun fetchDailyEnergyHistory(days: Int): Result<List<DailyEnergyRecord>> = withContext(Dispatchers.IO) {
         val config = _configFlow.value ?: preferencesManager.haConfigFlow.value
         if (config == null || !config.isConnected) {
-            return@withContext Result.success(preferencesManager.dailyEnergyFlow.value)
+            return@withContext Result.success(_dailyEnergyHistoryFlow.value)
         }
 
         val targetEntityId = _powerMeterDataFlow.value?.energyEntityId ?: lastDetectedEnergyEntityId
         if (targetEntityId.isNullOrBlank()) {
-            return@withContext Result.success(preferencesManager.dailyEnergyFlow.value)
+            return@withContext Result.success(_dailyEnergyHistoryFlow.value)
         }
 
         try {
@@ -603,14 +626,14 @@ class HomeAssistantRepositoryImpl(
 
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    return@withContext Result.success(preferencesManager.dailyEnergyFlow.value)
+                    return@withContext Result.success(_dailyEnergyHistoryFlow.value)
                 }
                 val body = response.body?.string().orEmpty()
                 val outerArray = JSONArray(body)
                 if (outerArray.length() == 0) {
-                    return@withContext Result.success(preferencesManager.dailyEnergyFlow.value)
+                    return@withContext Result.success(_dailyEnergyHistoryFlow.value)
                 }
-                val statesArray = outerArray.optJSONArray(0) ?: return@withContext Result.success(preferencesManager.dailyEnergyFlow.value)
+                val statesArray = outerArray.optJSONArray(0) ?: return@withContext Result.success(_dailyEnergyHistoryFlow.value)
 
                 val entries = mutableListOf<Pair<Date, Double>>()
                 val isoParser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
@@ -634,15 +657,30 @@ class HomeAssistantRepositoryImpl(
                 }
 
                 val localDayFormatter = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+                val todayStr = localDayFormatter.format(Date())
+                val currentMonthStr = SimpleDateFormat("yyyy-MM", Locale.getDefault()).format(Date())
                 val groupedByDay = entries.groupBy { localDayFormatter.format(it.first) }
 
                 val parsedRecords = mutableListOf<DailyEnergyRecord>()
+                var todayStartFromHA: Double? = null
+                var earliestMonthStartFromHA: Double? = null
+
                 groupedByDay.forEach { (dayStr, dayEntries) ->
                     val sorted = dayEntries.sortedBy { it.first }
                     val startKwh = sorted.first().second
                     val endKwh = sorted.last().second
                     val kwhUsed = maxOf(0.0, endKwh - startKwh)
                     val cost = calculateEstimatedElectricCost(kwhUsed)
+
+                    if (dayStr == todayStr) {
+                        todayStartFromHA = startKwh
+                    }
+                    if (dayStr.startsWith(currentMonthStr)) {
+                        if (earliestMonthStartFromHA == null || startKwh < earliestMonthStartFromHA!!) {
+                            earliestMonthStartFromHA = startKwh
+                        }
+                    }
+
                     parsedRecords.add(
                         DailyEnergyRecord(
                             date = dayStr,
@@ -655,11 +693,66 @@ class HomeAssistantRepositoryImpl(
                     )
                 }
 
-                val merged = preferencesManager.mergeHistoricalRecords(parsedRecords)
-                Result.success(merged)
+                val formatted = formatDayLabels(parsedRecords.sortedByDescending { it.date })
+                _dailyEnergyHistoryFlow.value = formatted
+
+                // Cập nhật lại mốc start chính xác 100% từ database của Home Assistant vào RAM
+                if (todayStartFromHA != null) {
+                    ramTodayStartKwh = todayStartFromHA
+                    ramTodayDate = todayStr
+                }
+                if (earliestMonthStartFromHA != null) {
+                    ramMonthStartKwh = earliestMonthStartFromHA
+                    ramMonthDate = currentMonthStr
+                }
+
+                // Cập nhật lại số liệu hiển thị trên màn hình
+                val currentPower = _powerMeterDataFlow.value
+                if (currentPower != null) {
+                    val liveTotal = currentPower.totalEnergyKwh
+                    val liveToday = if (ramTodayStartKwh != null) maxOf(0.0, liveTotal - ramTodayStartKwh!!) else currentPower.todayKwh
+                    val liveMonth = if (ramMonthStartKwh != null) maxOf(0.0, liveTotal - ramMonthStartKwh!!) else currentPower.monthKwh
+                    val liveMonthCost = calculateEstimatedElectricCost(liveMonth)
+                    val liveTodayCost = calculateDailyCost(liveToday, liveMonth, liveMonthCost)
+
+                    _powerMeterDataFlow.value = currentPower.copy(
+                        todayKwh = liveToday,
+                        monthKwh = liveMonth,
+                        dailyKwh = liveToday,
+                        todayCostVnd = liveTodayCost,
+                        estimatedCostVnd = liveMonthCost
+                    )
+                }
+
+                Result.success(formatted)
             }
         } catch (e: Exception) {
-            Result.success(preferencesManager.dailyEnergyFlow.value)
+            Result.success(_dailyEnergyHistoryFlow.value)
+        }
+    }
+
+    private fun formatDayLabels(records: List<DailyEnergyRecord>): List<DailyEnergyRecord> {
+        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+        val cal = Calendar.getInstance()
+        cal.add(Calendar.DAY_OF_YEAR, -1)
+        val yesterdayStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(cal.time)
+        val displaySdf = SimpleDateFormat("dd/MM", Locale.getDefault())
+        val parseSdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+
+        return records.map { item ->
+            val label = when (item.date) {
+                todayStr -> "Hôm nay"
+                yesterdayStr -> "Hôm qua"
+                else -> {
+                    try {
+                        val d = parseSdf.parse(item.date)
+                        if (d != null) displaySdf.format(d) else item.date
+                    } catch (_: Exception) {
+                        item.date
+                    }
+                }
+            }
+            item.copy(dayLabel = label)
         }
     }
 
@@ -857,9 +950,23 @@ class HomeAssistantRepositoryImpl(
                 if (!isExcludedFromEnergy && (isEnergyUnit || isEnergyClass || isEnergyName || (entityId.contains("power_consumption") && !entityId.contains("power_consumption_electrical_power")))) {
                     val kwh = if (unit.equals("Wh", true)) stateNum / 1000.0 else stateNum
                     if (kwh >= 0) {
-                        val (calcTodayKwh, calcMonthKwh, _) = preferencesManager.recordEnergyReading(kwh)
+                        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+                        val currentMonthStr = SimpleDateFormat("yyyy-MM", Locale.getDefault()).format(Date())
+
+                        if (ramTodayDate != todayStr) {
+                            ramTodayStartKwh = kwh
+                            ramTodayDate = todayStr
+                        }
+                        if (ramMonthDate != currentMonthStr) {
+                            ramMonthStartKwh = kwh
+                            ramMonthDate = currentMonthStr
+                        }
+
+                        val calcTodayKwh = maxOf(0.0, kwh - (ramTodayStartKwh ?: kwh))
+                        val calcMonthKwh = maxOf(0.0, kwh - (ramMonthStartKwh ?: kwh))
                         val monthCost = calculateEstimatedElectricCost(calcMonthKwh)
                         val todayCost = calculateDailyCost(calcTodayKwh, calcMonthKwh, monthCost)
+
                         val fullEntityId = entityId
                         updated = updated.copy(
                             totalEnergyKwh = kwh,
