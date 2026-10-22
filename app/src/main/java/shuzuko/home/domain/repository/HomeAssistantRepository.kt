@@ -1,10 +1,13 @@
 package shuzuko.home.domain.repository
 
 import kotlinx.coroutines.flow.StateFlow
+import shuzuko.home.domain.model.AirFryerData
 import shuzuko.home.domain.model.DailyEnergyRecord
 import shuzuko.home.domain.model.HaEntity
 import shuzuko.home.domain.model.HomeAssistantConfig
+import shuzuko.home.domain.model.MijiaScaleData
 import shuzuko.home.domain.model.PowerMeterData
+import shuzuko.home.domain.model.RouterData
 import shuzuko.home.domain.model.SmartLight
 
 interface HomeAssistantRepository {
@@ -12,6 +15,9 @@ interface HomeAssistantRepository {
     val powerMeterDataFlow: StateFlow<PowerMeterData?>
     val dailyEnergyHistoryFlow: StateFlow<List<DailyEnergyRecord>>
     val lightsFlow: StateFlow<List<SmartLight>>
+    val scaleDataFlow: StateFlow<MijiaScaleData?>
+    val airFryerDataFlow: StateFlow<AirFryerData?>
+    val routerDataFlow: StateFlow<RouterData?>
 
     suspend fun testConnection(serverUrl: String, accessToken: String): Result<HomeAssistantConfig>
     suspend fun saveConfig(config: HomeAssistantConfig)

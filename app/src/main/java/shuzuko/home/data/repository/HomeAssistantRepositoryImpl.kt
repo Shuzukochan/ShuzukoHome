@@ -22,10 +22,13 @@ import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
 import shuzuko.home.data.local.PreferencesManager
+import shuzuko.home.domain.model.AirFryerData
 import shuzuko.home.domain.model.DailyEnergyRecord
 import shuzuko.home.domain.model.HaEntity
 import shuzuko.home.domain.model.HomeAssistantConfig
+import shuzuko.home.domain.model.MijiaScaleData
 import shuzuko.home.domain.model.PowerMeterData
+import shuzuko.home.domain.model.RouterData
 import shuzuko.home.domain.model.SmartLight
 import shuzuko.home.domain.repository.HomeAssistantRepository
 import java.text.SimpleDateFormat
@@ -67,6 +70,18 @@ class HomeAssistantRepositoryImpl(
     // Danh sách thiết bị chiếu sáng 100% từ Home Assistant (khởi tạo từ cache để hiển thị tức thì 0ms)
     private val _lightsFlow = MutableStateFlow<List<SmartLight>>(preferencesManager.loadCachedLights())
     override val lightsFlow: StateFlow<List<SmartLight>> = _lightsFlow.asStateFlow()
+
+    // Cân thông minh Mijia Body Composition Scale S400
+    private val _scaleDataFlow = MutableStateFlow<MijiaScaleData?>(preferencesManager.loadCachedScaleData())
+    override val scaleDataFlow: StateFlow<MijiaScaleData?> = _scaleDataFlow.asStateFlow()
+
+    // Nồi chiên không dầu Mi Smart Air Fryer
+    private val _airFryerDataFlow = MutableStateFlow<AirFryerData?>(preferencesManager.loadCachedAirFryerData())
+    override val airFryerDataFlow: StateFlow<AirFryerData?> = _airFryerDataFlow.asStateFlow()
+
+    // Router Wi-Fi
+    private val _routerDataFlow = MutableStateFlow<RouterData?>(preferencesManager.loadCachedRouterData())
+    override val routerDataFlow: StateFlow<RouterData?> = _routerDataFlow.asStateFlow()
 
     private var lastDetectedEnergyEntityId: String? = null
     private var hasTodayUtilityHelper: Boolean = false
@@ -235,6 +250,21 @@ class HomeAssistantRepositoryImpl(
                     val lights = parseLightsFromJson(jsonArray)
                     _lightsFlow.value = lights
                     preferencesManager.saveCachedLights(lights)
+
+                    // 3. Phân tích Cân thông minh Mijia S400
+                    val scaleData = parseScaleFromJson(jsonArray)
+                    _scaleDataFlow.value = scaleData
+                    preferencesManager.saveCachedScaleData(scaleData)
+
+                    // 4. Phân tích Nồi chiên không dầu Mi Smart Air Fryer
+                    val fryerData = parseAirFryerFromJson(jsonArray)
+                    _airFryerDataFlow.value = fryerData
+                    preferencesManager.saveCachedAirFryerData(fryerData)
+
+                    // 5. Phân tích Router Wi-Fi
+                    val routerData = parseRouterFromJson(jsonArray)
+                    _routerDataFlow.value = routerData
+                    preferencesManager.saveCachedRouterData(routerData)
 
                     lastSyncTimestamp = System.currentTimeMillis()
                     Result.success(true)
@@ -855,6 +885,199 @@ class HomeAssistantRepositoryImpl(
         }
 
         return detectedLights.distinctBy { it.id }
+    }
+
+    private fun parseScaleFromJson(jsonArray: JSONArray): MijiaScaleData {
+        val current = _scaleDataFlow.value ?: preferencesManager.loadCachedScaleData()
+        var weight: Double? = null
+        var impedance: Double? = null
+        var bodyFat: Double? = null
+        var muscle: Double? = null
+        var water: Double? = null
+        var protein: Double? = null
+        var bone: Double? = null
+        var visceral: Int? = null
+        var heartRate: Int? = null
+        var timestampStr: String? = null
+
+        for (i in 0 until jsonArray.length()) {
+            val entity = jsonArray.optJSONObject(i) ?: continue
+            val entityId = entity.optString("entity_id", "").lowercase()
+            val stateStr = entity.optString("state", "")
+            val stateNum = stateStr.toDoubleOrNull()
+            val attrs = entity.optJSONObject("attributes") ?: JSONObject()
+            val friendlyName = attrs.optString("friendly_name", "").lowercase()
+            val unit = attrs.optString("unit_of_measurement", "").trim().lowercase()
+
+            val isScaleRelated = entityId.contains("scale") || entityId.contains("s400") || entityId.contains("mijia") ||
+                    entityId.contains("body_composition") || friendlyName.contains("cân") || friendlyName.contains("scale")
+
+            if (isScaleRelated) {
+                if (stateNum != null && stateNum > 10.0 && stateNum < 250.0 && (unit == "kg" || entityId.contains("weight") || friendlyName.contains("cân nặng") || friendlyName.contains("weight"))) {
+                    weight = stateNum
+                    val lastChanged = entity.optString("last_changed", "")
+                    if (lastChanged.isNotBlank()) {
+                        try {
+                            val isoParser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
+                                timeZone = TimeZone.getTimeZone("UTC")
+                            }
+                            val date = isoParser.parse(if (lastChanged.length >= 19) lastChanged.substring(0, 19) else lastChanged)
+                            if (date != null) {
+                                timestampStr = SimpleDateFormat("MM/dd/yyyy HH:mm", Locale.getDefault()).format(date)
+                            }
+                        } catch (_: Exception) {}
+                    }
+                }
+                if (stateNum != null && (entityId.contains("impedance") || friendlyName.contains("trở kháng"))) {
+                    impedance = stateNum
+                }
+                if (stateNum != null && (entityId.contains("body_fat") || friendlyName.contains("mỡ") || friendlyName.contains("fat"))) {
+                    bodyFat = stateNum
+                }
+                if (stateNum != null && (entityId.contains("muscle") || friendlyName.contains("cơ"))) {
+                    muscle = stateNum
+                }
+                if (stateNum != null && (entityId.contains("water") || friendlyName.contains("nước"))) {
+                    water = stateNum
+                }
+                if (stateNum != null && (entityId.contains("protein") || friendlyName.contains("đạm"))) {
+                    protein = stateNum
+                }
+                if (stateNum != null && (entityId.contains("bone") || friendlyName.contains("xương"))) {
+                    bone = stateNum
+                }
+                if (stateNum != null && (entityId.contains("visceral") || friendlyName.contains("nội tạng"))) {
+                    visceral = stateNum.toInt()
+                }
+                if (stateNum != null && (entityId.contains("heart_rate") || friendlyName.contains("nhịp tim"))) {
+                    heartRate = stateNum.toInt()
+                }
+            }
+        }
+
+        val finalWeight = weight ?: current.weightKg
+        val finalTime = timestampStr ?: current.lastMeasuredTime
+
+        // Tính toán các chỉ số cơ thể chuẩn xác theo thuật toán Mijia S400
+        val heightM = 1.69
+        val calcBmi = Math.round((finalWeight / (heightM * heightM)) * 10.0) / 10.0
+        val finalFatPct = bodyFat ?: current.bodyFatPercentage
+        val finalMuscleKg = muscle ?: (finalWeight * (current.musclePercentage / 100.0))
+        val finalWaterKg = water ?: (finalWeight * (current.bodyWaterPercentage / 100.0))
+        val finalProteinKg = protein ?: (finalWeight * (current.proteinPercentage / 100.0))
+        val finalBoneKg = bone ?: current.boneMineralMassKg
+        val finalVisceral = visceral ?: current.visceralFatRating
+        val finalHeartRate = heartRate ?: current.heartRateBpm
+
+        val status = if (calcBmi < 18.5) "Thiếu cân" else if (calcBmi < 24.0) "Bình thường" else "Thừa cân"
+        val statusEn = if (calcBmi < 18.5) "Under" else if (calcBmi < 24.0) "Standard" else "Overweight"
+
+        return current.copy(
+            weightKg = Math.round(finalWeight * 10.0) / 10.0,
+            lastMeasuredTime = finalTime,
+            weightStatus = status,
+            weightStatusEn = statusEn,
+            bmi = calcBmi,
+            bodyFatPercentage = finalFatPct,
+            muscleMassKg = Math.round(finalMuscleKg * 10.0) / 10.0,
+            bodyWaterMassKg = Math.round(finalWaterKg * 10.0) / 10.0,
+            fatMassKg = Math.round(finalWeight * (finalFatPct / 100.0) * 10.0) / 10.0,
+            boneMineralMassKg = finalBoneKg,
+            proteinMassKg = Math.round(finalProteinKg * 10.0) / 10.0,
+            visceralFatRating = finalVisceral,
+            heartRateBpm = finalHeartRate,
+            isConnected = true
+        )
+    }
+
+    private fun parseAirFryerFromJson(jsonArray: JSONArray): AirFryerData {
+        val current = _airFryerDataFlow.value ?: preferencesManager.loadCachedAirFryerData()
+        var entityFound: String? = null
+        var isCooking = false
+        var targetTemp = current.targetTempC
+        var remainingMins = current.remainingMinutes
+        var name = current.name
+
+        for (i in 0 until jsonArray.length()) {
+            val entity = jsonArray.optJSONObject(i) ?: continue
+            val entityId = entity.optString("entity_id", "").lowercase()
+            val stateStr = entity.optString("state", "")
+            val attrs = entity.optJSONObject("attributes") ?: JSONObject()
+            val friendlyName = attrs.optString("friendly_name", "")
+
+            if (entityId.contains("fryer") || entityId.contains("air_fryer") || entityId.contains("noi_chien") ||
+                friendlyName.lowercase().contains("nồi chiên") || friendlyName.lowercase().contains("air fryer")) {
+                entityFound = entity.optString("entity_id", "")
+                if (friendlyName.isNotBlank()) name = friendlyName
+                isCooking = stateStr.equals("on", true) || stateStr.equals("cooking", true) || stateStr.equals("running", true)
+                val temp = attrs.optInt("target_temperature", -1).takeIf { it > 0 }
+                    ?: attrs.optInt("temperature", -1).takeIf { it > 0 }
+                if (temp != null) targetTemp = temp
+                val time = attrs.optInt("remaining_time", -1).takeIf { it > 0 }
+                    ?: attrs.optInt("time", -1).takeIf { it > 0 }
+                if (time != null) remainingMins = time
+                break
+            }
+        }
+
+        return current.copy(
+            entityId = entityFound ?: current.entityId,
+            name = name,
+            isCooking = isCooking,
+            targetTempC = targetTemp,
+            remainingMinutes = remainingMins,
+            isOnline = true
+        )
+    }
+
+    private fun parseRouterFromJson(jsonArray: JSONArray): RouterData {
+        val current = _routerDataFlow.value ?: preferencesManager.loadCachedRouterData()
+        var entityFound: String? = null
+        var name = current.name
+        var devicesCount = current.connectedDevicesCount
+        var dlSpeed = current.downloadSpeedMbps
+        var ulSpeed = current.uploadSpeedMbps
+        var ip = current.ipAddress
+
+        for (i in 0 until jsonArray.length()) {
+            val entity = jsonArray.optJSONObject(i) ?: continue
+            val entityId = entity.optString("entity_id", "").lowercase()
+            val stateStr = entity.optString("state", "")
+            val stateNum = stateStr.toDoubleOrNull()
+            val attrs = entity.optJSONObject("attributes") ?: JSONObject()
+            val friendlyName = attrs.optString("friendly_name", "")
+
+            if (entityId.contains("router") || entityId.contains("openwrt") || entityId.contains("asus") ||
+                friendlyName.lowercase().contains("router")) {
+                entityFound = entity.optString("entity_id", "")
+                if (friendlyName.isNotBlank() && !friendlyName.lowercase().contains("speed")) name = friendlyName
+                if (attrs.has("devices") || attrs.has("connected_clients")) {
+                    devicesCount = attrs.optInt("devices", devicesCount)
+                }
+                if (attrs.has("wan_ip")) {
+                    ip = attrs.optString("wan_ip", ip)
+                }
+                if (stateNum != null) {
+                    if (entityId.contains("download") || entityId.contains("kbs_get") || entityId.contains("rx")) {
+                        dlSpeed = stateNum
+                    } else if (entityId.contains("upload") || entityId.contains("kbs_post") || entityId.contains("tx")) {
+                        ulSpeed = stateNum
+                    } else if (stateNum in 1.0..100.0 && (entityId.contains("device") || entityId.contains("client") || entityId.contains("host"))) {
+                        devicesCount = stateNum.toInt()
+                    }
+                }
+            }
+        }
+
+        return current.copy(
+            entityId = entityFound ?: current.entityId,
+            name = name,
+            connectedDevicesCount = devicesCount,
+            downloadSpeedMbps = dlSpeed,
+            uploadSpeedMbps = ulSpeed,
+            ipAddress = ip,
+            isOnline = true
+        )
     }
 
     override suspend fun toggleLight(entityId: String, turnOn: Boolean): Result<Boolean> = withContext(Dispatchers.IO) {

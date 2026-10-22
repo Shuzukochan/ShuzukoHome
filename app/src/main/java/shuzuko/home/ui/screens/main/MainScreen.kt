@@ -23,7 +23,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.MonitorWeight
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -47,12 +49,16 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import shuzuko.home.ShuzukoApplication
 import shuzuko.home.domain.model.AppThemeMode
+import shuzuko.home.ui.screens.devices.DevicesScreen
+import shuzuko.home.ui.screens.health.ScaleScreen
 import shuzuko.home.ui.screens.home.HomeScreen
 import shuzuko.home.ui.screens.settings.SettingsScreen
 import shuzuko.home.ui.theme.ElectricBlue
 
 enum class MainTab(val title: String, val icon: ImageVector) {
     HOME("Trang chủ", Icons.Rounded.Home),
+    HEALTH("Sức khỏe", Icons.Rounded.MonitorWeight),
+    DEVICES("Thiết bị", Icons.Rounded.Devices),
     SETTINGS("Cài đặt", Icons.Rounded.Settings)
 }
 
@@ -87,8 +93,18 @@ fun MainScreen(
             when (tab) {
                 MainTab.HOME -> {
                     HomeScreen(
-                        onNavigateToSettings = { selectedTab = MainTab.SETTINGS }
+                        onNavigateToSettings = { selectedTab = MainTab.SETTINGS },
+                        onNavigateToHealth = { selectedTab = MainTab.HEALTH },
+                        onNavigateToDevices = { selectedTab = MainTab.DEVICES }
                     )
+                }
+                MainTab.HEALTH -> {
+                    ScaleScreen(
+                        onNavigateBack = { selectedTab = MainTab.HOME }
+                    )
+                }
+                MainTab.DEVICES -> {
+                    DevicesScreen()
                 }
                 MainTab.SETTINGS -> {
                     SettingsScreen(
@@ -115,7 +131,7 @@ fun MainScreen(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 12.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             FloatingBottomNav(
                 currentTab = selectedTab,
@@ -173,7 +189,7 @@ private fun FloatingBottomNav(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
                         ) { onTabSelected(tab) }
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                        .padding(horizontal = if (isSelected) 14.dp else 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
@@ -181,16 +197,17 @@ private fun FloatingBottomNav(
                         imageVector = tab.icon,
                         contentDescription = tab.title,
                         tint = animatedIconColor,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(20.dp)
                     )
 
                     if (isSelected) {
                         Text(
                             text = tab.title,
                             color = ElectricBlue,
-                            fontSize = 14.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(start = 8.dp)
+                            maxLines = 1,
+                            modifier = Modifier.padding(start = 6.dp)
                         )
                     }
                 }

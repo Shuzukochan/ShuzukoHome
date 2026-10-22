@@ -77,6 +77,11 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Kitchen
+import androidx.compose.material.icons.rounded.MonitorWeight
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.TextButton
 import shuzuko.home.ui.theme.CyanAccent
 import shuzuko.home.ui.theme.CyanNeon
@@ -88,7 +93,9 @@ import shuzuko.home.domain.model.SmartLight
 
 @Composable
 fun HomeScreen(
-    onNavigateToSettings: () -> Unit = {}
+    onNavigateToSettings: () -> Unit = {},
+    onNavigateToHealth: () -> Unit = {},
+    onNavigateToDevices: () -> Unit = {}
 ) {
     val authRepo = ShuzukoApplication.instance.authRepository
     val haRepo = ShuzukoApplication.instance.homeAssistantRepository
@@ -98,6 +105,9 @@ fun HomeScreen(
     val haConfig by haRepo.configFlow.collectAsState()
     val powerData by haRepo.powerMeterDataFlow.collectAsState()
     val dailyHistory by haRepo.dailyEnergyHistoryFlow.collectAsState()
+    val scaleData by haRepo.scaleDataFlow.collectAsState()
+    val airFryer by haRepo.airFryerDataFlow.collectAsState()
+    val router by haRepo.routerDataFlow.collectAsState()
 
     var lastKnownName by remember { mutableStateOf(user?.displayName ?: "") }
     LaunchedEffect(user?.displayName) {
@@ -251,6 +261,135 @@ fun HomeScreen(
                     onOpenChart = { showEnergyChartDialog = true },
                     onNavigateToSettings = onNavigateToSettings
                 )
+            }
+
+            // Quick Device & Health Glance Cards
+            item(span = { GridItemSpan(1) }) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable { onNavigateToHealth() },
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(CyanNeon.copy(alpha = 0.15f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MonitorWeight,
+                                    contentDescription = "Cân Mijia",
+                                    tint = CyanNeon,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Cân Mijia S400",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(
+                                text = "${scaleData?.weightKg ?: 52.1}",
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            Text(
+                                text = " kg",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(bottom = 2.dp)
+                            )
+                        }
+                        Text(
+                            text = scaleData?.weightStatus ?: "Thiếu cân",
+                            fontSize = 11.sp,
+                            color = CyanNeon,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+
+            item(span = { GridItemSpan(1) }) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable { onNavigateToDevices() },
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(ElectricBlue.copy(alpha = 0.15f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Devices,
+                                    contentDescription = "Thiết bị",
+                                    tint = ElectricBlue,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Nhà bếp & Wi-Fi",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = if (airFryer?.isCooking == true) "Đang nấu..." else "Router Online",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${router?.connectedDevicesCount ?: 12} thiết bị kết nối",
+                            fontSize = 11.sp,
+                            color = SuccessGreen,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
             }
 
             // Section title: Điều khiển đèn với nút bấm cố định không bị nhảy dòng
@@ -1160,7 +1299,7 @@ private fun EnergyMeterCard(
 }
 
 @Composable
-private fun LightControlCard(
+fun LightControlCard(
     light: SmartLight,
     onClick: () -> Unit,
     onToggle: (Boolean) -> Unit,

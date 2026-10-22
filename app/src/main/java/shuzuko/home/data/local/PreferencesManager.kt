@@ -7,9 +7,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
+import shuzuko.home.domain.model.AirFryerData
 import shuzuko.home.domain.model.AppThemeMode
 import shuzuko.home.domain.model.HomeAssistantConfig
+import shuzuko.home.domain.model.MijiaScaleData
 import shuzuko.home.domain.model.PowerMeterData
+import shuzuko.home.domain.model.RouterData
+import shuzuko.home.domain.model.ScaleWeightRecord
 import shuzuko.home.domain.model.SmartLight
 import shuzuko.home.domain.model.User
 
@@ -279,6 +283,187 @@ class PreferencesManager(context: Context) {
         } catch (_: Exception) {}
     }
 
+    fun loadCachedScaleData(): MijiaScaleData {
+        val str = prefs.getString("cached_scale_data", null) ?: return MijiaScaleData()
+        return try {
+            val json = JSONObject(str)
+            val trendArr = json.optJSONArray("trendHistory")
+            val records = mutableListOf<ScaleWeightRecord>()
+            if (trendArr != null) {
+                for (i in 0 until trendArr.length()) {
+                    val obj = trendArr.getJSONObject(i)
+                    records.add(
+                        ScaleWeightRecord(
+                            dateLabel = obj.getString("dateLabel"),
+                            weightKg = obj.getDouble("weightKg"),
+                            timestamp = obj.optLong("timestamp", 0L)
+                        )
+                    )
+                }
+            }
+            MijiaScaleData(
+                weightKg = json.optDouble("weightKg", 52.1),
+                lastMeasuredTime = json.optString("lastMeasuredTime", "10/16/2026 00:49"),
+                weightStatus = json.optString("weightStatus", "Thiếu cân"),
+                weightStatusEn = json.optString("weightStatusEn", "Under"),
+                weightChangeDiffKg = json.optDouble("weightChangeDiffKg", 0.6),
+                weightChangeDays = json.optInt("weightChangeDays", 4),
+                bmi = json.optDouble("bmi", 18.2),
+                bodyFatPercentage = json.optDouble("bodyFatPercentage", 6.9),
+                muscleMassKg = json.optDouble("muscleMassKg", 45.9),
+                bodyScore = json.optInt("bodyScore", 81),
+                bodyScoreAdvice = json.optString("bodyScoreAdvice", MijiaScaleData().bodyScoreAdvice),
+                bodyWaterMassKg = json.optDouble("bodyWaterMassKg", 35.4),
+                fatMassKg = json.optDouble("fatMassKg", 3.6),
+                boneMineralMassKg = json.optDouble("boneMineralMassKg", 2.6),
+                proteinMassKg = json.optDouble("proteinMassKg", 10.0),
+                musclePercentage = json.optDouble("musclePercentage", 88.1),
+                bodyWaterPercentage = json.optDouble("bodyWaterPercentage", 67.9),
+                proteinPercentage = json.optDouble("proteinPercentage", 19.2),
+                boneMineralPercentage = json.optDouble("boneMineralPercentage", 5.0),
+                skeletalMuscleMassKg = json.optDouble("skeletalMuscleMassKg", 25.6),
+                visceralFatRating = json.optInt("visceralFatRating", 1),
+                bmrKcal = json.optInt("bmrKcal", 1418),
+                waistToHipRatio = json.optDouble("waistToHipRatio", 1.0),
+                bodyAgeYears = json.optInt("bodyAgeYears", 19),
+                fatFreeBodyWeightKg = json.optDouble("fatFreeBodyWeightKg", 48.5),
+                heartRateBpm = json.optInt("heartRateBpm", 78),
+                bodyType = json.optString("bodyType", "Lean"),
+                bodyTypeVi = json.optString("bodyTypeVi", "Mảnh mai"),
+                standardWeightKg = json.optDouble("standardWeightKg", 62.3),
+                weightControlKg = json.optDouble("weightControlKg", 10.2),
+                fatControl = json.optString("fatControl", "Giữ nguyên"),
+                muscleControlKg = json.optDouble("muscleControlKg", 4.5),
+                isConnected = json.optBoolean("isConnected", true),
+                trendHistory = if (records.isNotEmpty()) records else MijiaScaleData().trendHistory
+            )
+        } catch (_: Exception) {
+            MijiaScaleData()
+        }
+    }
+
+    fun saveCachedScaleData(data: MijiaScaleData) {
+        try {
+            val json = JSONObject().apply {
+                put("weightKg", data.weightKg)
+                put("lastMeasuredTime", data.lastMeasuredTime)
+                put("weightStatus", data.weightStatus)
+                put("weightStatusEn", data.weightStatusEn)
+                put("weightChangeDiffKg", data.weightChangeDiffKg)
+                put("weightChangeDays", data.weightChangeDays)
+                put("bmi", data.bmi)
+                put("bodyFatPercentage", data.bodyFatPercentage)
+                put("muscleMassKg", data.muscleMassKg)
+                put("bodyScore", data.bodyScore)
+                put("bodyScoreAdvice", data.bodyScoreAdvice)
+                put("bodyWaterMassKg", data.bodyWaterMassKg)
+                put("fatMassKg", data.fatMassKg)
+                put("boneMineralMassKg", data.boneMineralMassKg)
+                put("proteinMassKg", data.proteinMassKg)
+                put("musclePercentage", data.musclePercentage)
+                put("bodyWaterPercentage", data.bodyWaterPercentage)
+                put("proteinPercentage", data.proteinPercentage)
+                put("boneMineralPercentage", data.boneMineralPercentage)
+                put("skeletalMuscleMassKg", data.skeletalMuscleMassKg)
+                put("visceralFatRating", data.visceralFatRating)
+                put("bmrKcal", data.bmrKcal)
+                put("waistToHipRatio", data.waistToHipRatio)
+                put("bodyAgeYears", data.bodyAgeYears)
+                put("fatFreeBodyWeightKg", data.fatFreeBodyWeightKg)
+                put("heartRateBpm", data.heartRateBpm)
+                put("bodyType", data.bodyType)
+                put("bodyTypeVi", data.bodyTypeVi)
+                put("standardWeightKg", data.standardWeightKg)
+                put("weightControlKg", data.weightControlKg)
+                put("fatControl", data.fatControl)
+                put("muscleControlKg", data.muscleControlKg)
+                put("isConnected", data.isConnected)
+                val trendArr = JSONArray()
+                for (rec in data.trendHistory) {
+                    val rObj = JSONObject().apply {
+                        put("dateLabel", rec.dateLabel)
+                        put("weightKg", rec.weightKg)
+                        put("timestamp", rec.timestamp)
+                    }
+                    trendArr.put(rObj)
+                }
+                put("trendHistory", trendArr)
+            }
+            prefs.edit().putString("cached_scale_data", json.toString()).apply()
+        } catch (_: Exception) {}
+    }
+
+    fun loadCachedAirFryerData(): AirFryerData {
+        val str = prefs.getString("cached_air_fryer_data", null) ?: return AirFryerData()
+        return try {
+            val json = JSONObject(str)
+            AirFryerData(
+                entityId = json.optString("entityId", "switch.mi_smart_air_fryer"),
+                name = json.optString("name", "Nồi chiên không dầu Mi Smart Air Fryer"),
+                isCooking = json.optBoolean("isCooking", false),
+                isPaused = json.optBoolean("isPaused", false),
+                targetTempC = json.optInt("targetTempC", 180),
+                currentTempC = json.optInt("currentTempC", 180),
+                remainingMinutes = json.optInt("remainingMinutes", 12),
+                recipeName = json.optString("recipeName", "Khoai tây chiên"),
+                isOnline = json.optBoolean("isOnline", true)
+            )
+        } catch (_: Exception) {
+            AirFryerData()
+        }
+    }
+
+    fun saveCachedAirFryerData(data: AirFryerData) {
+        try {
+            val json = JSONObject().apply {
+                put("entityId", data.entityId)
+                put("name", data.name)
+                put("isCooking", data.isCooking)
+                put("isPaused", data.isPaused)
+                put("targetTempC", data.targetTempC)
+                put("currentTempC", data.currentTempC)
+                put("remainingMinutes", data.remainingMinutes)
+                put("recipeName", data.recipeName)
+                put("isOnline", data.isOnline)
+            }
+            prefs.edit().putString("cached_air_fryer_data", json.toString()).apply()
+        } catch (_: Exception) {}
+    }
+
+    fun loadCachedRouterData(): RouterData {
+        val str = prefs.getString("cached_router_data", null) ?: return RouterData()
+        return try {
+            val json = JSONObject(str)
+            RouterData(
+                entityId = json.optString("entityId", "sensor.xiaomi_router"),
+                name = json.optString("name", "Xiaomi Router Wi-Fi 6"),
+                isOnline = json.optBoolean("isOnline", true),
+                connectedDevicesCount = json.optInt("connectedDevicesCount", 12),
+                downloadSpeedMbps = json.optDouble("downloadSpeedMbps", 84.5),
+                uploadSpeedMbps = json.optDouble("uploadSpeedMbps", 32.1),
+                ipAddress = json.optString("ipAddress", "192.168.31.1"),
+                uptimeFormatted = json.optString("uptimeFormatted", "4 ngày 12 giờ")
+            )
+        } catch (_: Exception) {
+            RouterData()
+        }
+    }
+
+    fun saveCachedRouterData(data: RouterData) {
+        try {
+            val json = JSONObject().apply {
+                put("entityId", data.entityId)
+                put("name", data.name)
+                put("isOnline", data.isOnline)
+                put("connectedDevicesCount", data.connectedDevicesCount)
+                put("downloadSpeedMbps", data.downloadSpeedMbps)
+                put("uploadSpeedMbps", data.uploadSpeedMbps)
+                put("ipAddress", data.ipAddress)
+                put("uptimeFormatted", data.uptimeFormatted)
+            }
+            prefs.edit().putString("cached_router_data", json.toString()).apply()
+        } catch (_: Exception) {}
+    }
 
     companion object {
         private const val KEY_UID = "user_uid"
