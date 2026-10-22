@@ -20,18 +20,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -67,13 +73,17 @@ fun LightDetailDialog(
     onToggle: (Boolean) -> Unit,
     onBrightnessChange: (Float) -> Unit,
     onColorTempChange: (Int) -> Unit = {},
-    onRgbColorChange: (Int, Int, Int) -> Unit = { _, _, _ -> }
+    onRgbColorChange: (Int, Int, Int) -> Unit = { _, _, _ -> },
+    onRename: (String) -> Unit = {}
 ) {
     val surfaceColor = MaterialTheme.colorScheme.surface
     val cardColor = MaterialTheme.colorScheme.surfaceVariant
     val textPrimary = MaterialTheme.colorScheme.onBackground
     val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
     val outlineBorder = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var renameText by remember(light.id, light.name) { mutableStateOf(light.name) }
 
     // Tab đang chọn: 0 = Nhiệt độ màu (Color temp), 1 = Màu sắc (RGB)
     var selectedColorTab by remember(light.id) {
@@ -273,16 +283,36 @@ fun LightDetailDialog(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Tên đèn
-                Text(
-                    text = light.name,
-                    color = textPrimary,
-                    fontSize = 17.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                // Tên đèn (chạm vào hoặc bấm bút để đổi tên hiển thị theo ý muốn)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            renameText = light.name
+                            showRenameDialog = true
+                        }
+                        .padding(horizontal = 10.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = light.name,
+                        color = textPrimary,
+                        fontSize = 17.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = "Đổi tên hiển thị",
+                        tint = CyanNeon.copy(alpha = 0.85f),
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+
 
                 Text(
                     text = if (localIsOn && localBrightness > 0f) "Đang bật (${(localBrightness * 100).toInt()}%)" else "Đang tắt",
@@ -757,7 +787,59 @@ fun LightDetailDialog(
             }
         }
     }
+
+    if (showRenameDialog) {
+        AlertDialog(
+            onDismissRequest = { showRenameDialog = false },
+            title = {
+                Text(
+                    text = "Đổi tên hiển thị cho đèn",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.5.sp,
+                    color = textPrimary
+                )
+            },
+            text = {
+                Column {
+                    Text(
+                        text = "Nhập tên mới theo ý bạn (ví dụ: Đèn bàn học, Đèn ngủ). Để trống để quay lại tên gốc từ Home Assistant.",
+                        fontSize = 13.sp,
+                        color = textSecondary
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    OutlinedTextField(
+                        value = renameText,
+                        onValueChange = { renameText = it },
+                        placeholder = { Text("Ví dụ: Đèn bàn học") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onRename(renameText)
+                        showRenameDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Lưu", fontWeight = FontWeight.Bold, color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRenameDialog = false }) {
+                    Text("Hủy", color = textSecondary)
+                }
+            },
+            containerColor = surfaceColor,
+            shape = RoundedCornerShape(22.dp)
+        )
+    }
 }
+
 
 @Composable
 private fun ColorBubblePreset(

@@ -112,6 +112,25 @@ fun HomeScreen(
     var showEnergyChartDialog by remember { mutableStateOf(false) }
     var selectedLightForDetail by remember { mutableStateOf<SmartLight?>(null) }
     var isSyncingLights by remember { mutableStateOf(false) }
+    var isSyncingAll by remember { mutableStateOf(false) }
+    var syncErrorMessage by remember { mutableStateOf<String?>(null) }
+
+    fun refreshAllData() {
+        if (haConfig?.isConnected == true) {
+            scope.launch {
+                isSyncingAll = true
+                syncErrorMessage = null
+                val res = haRepo.syncAll()
+                isSyncingAll = false
+                if (res.isFailure) {
+                    val msg = res.exceptionOrNull()?.message
+                    syncErrorMessage = msg ?: "Không thể kết nối máy chủ Home Assistant"
+                } else {
+                    syncErrorMessage = null
+                }
+            }
+        }
+    }
 
     // Kết nối WebSocket nhận dữ liệu Real-time tức thì (0s delay, không cần polling)
     DisposableEffect(haConfig?.isConnected) {
@@ -126,18 +145,10 @@ fun HomeScreen(
     // Danh sách đèn từ Home Assistant Repository (Real-time Flow)
     val lights by haRepo.lightsFlow.collectAsState()
 
-    // Tự động đồng bộ nguồn điện và đèn ngay khi mở màn hình
-    LaunchedEffect(Unit) {
-        if (haConfig?.isConnected == true) {
-            haRepo.fetchPowerMeterData()
-            haRepo.fetchLights()
-        }
-    }
-
+    // Tự động đồng bộ nguồn điện và đèn ngay khi mở màn hình (chỉ 1 lần duy nhất)
     LaunchedEffect(haConfig?.isConnected) {
         if (haConfig?.isConnected == true) {
-            haRepo.fetchPowerMeterData()
-            haRepo.fetchLights()
+            refreshAllData()
         }
     }
 
@@ -156,13 +167,66 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Header: Bỏ dòng chữ "Raspberry Pi: Đã kết nối"
+            // Header: Xin chào + Nút đồng bộ + Cài đặt
             item(span = { GridItemSpan(2) }) {
                 HomeHeader(
                     userName = if (lastKnownName.isNotBlank()) lastKnownName else (user?.displayName ?: ""),
+                    isSyncing = isSyncingAll,
+                    onSync = { refreshAllData() },
                     onNavigateToSettings = onNavigateToSettings
                 )
             }
+
+            // Thông báo lỗi nếu không kết nối được Home Assistant
+            if (!syncErrorMessage.isNullOrBlank()) {
+                item(span = { GridItemSpan(2) }) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { refreshAllData() },
+                        shape = RoundedCornerShape(14.dp),
+                        color = ErrorRed.copy(alpha = 0.12f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, ErrorRed.copy(alpha = 0.35f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Warning,
+                                    contentDescription = null,
+                                    tint = ErrorRed,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = syncErrorMessage ?: "",
+                                    color = ErrorRed,
+                                    fontSize = 12.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = "Thử lại",
+                                color = CyanNeon,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(start = 8.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
 
             // Energy & Power Meter card: Gọn gàng, đầy đủ dữ liệu từ Xiaomi MIoT
             item(span = { GridItemSpan(2) }) {
@@ -429,6 +493,11 @@ fun HomeScreen(
 
         // Hộp thoại biểu đồ chi tiết sử dụng điện theo ngày và theo tháng
         if (showEnergyChartDialog) {
+            LaunchedEffect(Unit) {
+                if (dailyHistory.isEmpty()) {
+                    haRepo.fetchDailyEnergyHistory(days = 7)
+                }
+            }
             EnergyChartDialog(
                 powerData = powerData,
                 dailyHistory = dailyHistory,
@@ -466,6 +535,11 @@ fun HomeScreen(
                     scope.launch {
                         haRepo.setLightRgbColor(currentSelected.id, r, g, b)
                     }
+                },
+                onRename = { newName ->
+                    scope.launch {
+                        haRepo.renameLight(currentSelected.id, newName)
+                    }
                 }
             )
         }
@@ -475,6 +549,8 @@ fun HomeScreen(
 @Composable
 private fun HomeHeader(
     userName: String,
+    isSyncing: Boolean = false,
+    onSync: () -> Unit = {},
     onNavigateToSettings: () -> Unit
 ) {
     val textPrimary = MaterialTheme.colorScheme.onBackground
@@ -496,23 +572,45 @@ private fun HomeHeader(
             modifier = Modifier.weight(1f)
         )
 
-        IconButton(
-            onClick = onNavigateToSettings,
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(surfaceColor)
-                .border(1.dp, borderColor, CircleShape)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Settings,
-                contentDescription = "Cài đặt",
-                tint = textPrimary,
-                modifier = Modifier.size(20.dp)
-            )
+            IconButton(
+                onClick = onSync,
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(surfaceColor)
+                    .border(1.dp, borderColor, CircleShape)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Sync,
+                    contentDescription = "Làm mới dữ liệu",
+                    tint = if (isSyncing) CyanNeon else textPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            IconButton(
+                onClick = onNavigateToSettings,
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(surfaceColor)
+                    .border(1.dp, borderColor, CircleShape)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = "Cài đặt",
+                    tint = textPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
     }
 }
+
 
 @Composable
 private fun EnergyMeterCard(

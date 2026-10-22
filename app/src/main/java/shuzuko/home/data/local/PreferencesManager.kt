@@ -5,9 +5,14 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
 import shuzuko.home.domain.model.AppThemeMode
 import shuzuko.home.domain.model.HomeAssistantConfig
+import shuzuko.home.domain.model.PowerMeterData
+import shuzuko.home.domain.model.SmartLight
 import shuzuko.home.domain.model.User
+
 
 class PreferencesManager(context: Context) {
     private val prefs: SharedPreferences =
@@ -136,6 +141,145 @@ class PreferencesManager(context: Context) {
         _haConfigFlow.value = null
     }
 
+    fun getCustomLightName(entityId: String): String? {
+        return prefs.getString("custom_light_name_$entityId", null)
+    }
+
+    fun saveCustomLightName(entityId: String, name: String) {
+        if (name.isBlank()) {
+            prefs.edit().remove("custom_light_name_$entityId").apply()
+        } else {
+            prefs.edit().putString("custom_light_name_$entityId", name.trim()).apply()
+        }
+    }
+
+    fun loadCachedPowerMeterData(): PowerMeterData? {
+        val str = prefs.getString("cached_power_meter_data", null) ?: return null
+        return try {
+            val json = JSONObject(str)
+            PowerMeterData(
+                powerWatts = json.optDouble("powerWatts", 0.0),
+                totalEnergyKwh = json.optDouble("totalEnergyKwh", 0.0),
+                todayKwh = json.optDouble("todayKwh", 0.0),
+                monthKwh = json.optDouble("monthKwh", 0.0),
+                dailyKwh = json.optDouble("dailyKwh", 0.0),
+                voltage = if (json.has("voltage")) json.optDouble("voltage") else null,
+                currentAmps = if (json.has("currentAmps")) json.optDouble("currentAmps") else null,
+                powerFactor = if (json.has("powerFactor")) json.optDouble("powerFactor") else null,
+                leakageCurrentMa = if (json.has("leakageCurrentMa")) json.optDouble("leakageCurrentMa") else null,
+                temperatureC = if (json.has("temperatureC")) json.optDouble("temperatureC") else null,
+                deviceStatus = json.optString("deviceStatus", "An toàn"),
+                isSwitchOn = json.optBoolean("isSwitchOn", true),
+                switchEntityId = json.optString("switchEntityId").takeIf { it.isNotBlank() },
+                energyEntityId = json.optString("energyEntityId").takeIf { it.isNotBlank() },
+                todayCostVnd = json.optLong("todayCostVnd", 0L),
+                estimatedCostVnd = json.optLong("estimatedCostVnd", 0L),
+                powerEntityName = json.optString("powerEntityName", "Công tơ điện"),
+                lastUpdated = json.optString("lastUpdated", "")
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveCachedPowerMeterData(data: PowerMeterData) {
+        try {
+            val json = JSONObject().apply {
+                put("powerWatts", data.powerWatts)
+                put("totalEnergyKwh", data.totalEnergyKwh)
+                put("todayKwh", data.todayKwh)
+                put("monthKwh", data.monthKwh)
+                put("dailyKwh", data.dailyKwh)
+                data.voltage?.let { put("voltage", it) }
+                data.currentAmps?.let { put("currentAmps", it) }
+                data.powerFactor?.let { put("powerFactor", it) }
+                data.leakageCurrentMa?.let { put("leakageCurrentMa", it) }
+                data.temperatureC?.let { put("temperatureC", it) }
+                put("deviceStatus", data.deviceStatus)
+                put("isSwitchOn", data.isSwitchOn)
+                data.switchEntityId?.let { put("switchEntityId", it) }
+                data.energyEntityId?.let { put("energyEntityId", it) }
+                put("todayCostVnd", data.todayCostVnd)
+                put("estimatedCostVnd", data.estimatedCostVnd)
+                put("powerEntityName", data.powerEntityName)
+                put("lastUpdated", data.lastUpdated)
+            }
+            prefs.edit().putString("cached_power_meter_data", json.toString()).apply()
+        } catch (_: Exception) {}
+    }
+
+    fun loadCachedLights(): List<SmartLight> {
+        val str = prefs.getString("cached_lights_list", null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(str)
+            val list = mutableListOf<SmartLight>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val rgbArr = obj.optJSONArray("rgbColor")
+                val rgbList = if (rgbArr != null && rgbArr.length() >= 3) {
+                    listOf(rgbArr.getInt(0), rgbArr.getInt(1), rgbArr.getInt(2))
+                } else null
+
+                list.add(
+                    SmartLight(
+                        id = obj.getString("id"),
+                        name = obj.getString("name"),
+                        room = obj.optString("room", "Nhà thông minh"),
+                        isOn = obj.optBoolean("isOn", false),
+                        brightness = obj.optDouble("brightness", 1.0).toFloat(),
+                        supportsBrightness = obj.optBoolean("supportsBrightness", true),
+                        isMiot = obj.optBoolean("isMiot", false),
+                        isLocalLan = obj.optBoolean("isLocalLan", false),
+                        miotModel = obj.optString("miotModel").takeIf { it.isNotBlank() },
+                        colorTemp = obj.optInt("colorTemp", -1).takeIf { it > 0 },
+                        colorTempKelvin = obj.optInt("colorTempKelvin", -1).takeIf { it > 0 },
+                        minKelvin = obj.optInt("minKelvin", 1700),
+                        maxKelvin = obj.optInt("maxKelvin", 6500),
+                        rgbColor = rgbList,
+                        supportsColorTemp = obj.optBoolean("supportsColorTemp", false),
+                        supportsRgb = obj.optBoolean("supportsRgb", false),
+                        colorMode = obj.optString("colorMode").takeIf { it.isNotBlank() }
+                    )
+                )
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveCachedLights(lights: List<SmartLight>) {
+        try {
+            val arr = JSONArray()
+            for (light in lights) {
+                val obj = JSONObject().apply {
+                    put("id", light.id)
+                    put("name", light.name)
+                    put("room", light.room)
+                    put("isOn", light.isOn)
+                    put("brightness", light.brightness.toDouble())
+                    put("supportsBrightness", light.supportsBrightness)
+                    put("isMiot", light.isMiot)
+                    put("isLocalLan", light.isLocalLan)
+                    light.miotModel?.let { put("miotModel", it) }
+                    light.colorTemp?.let { put("colorTemp", it) }
+                    light.colorTempKelvin?.let { put("colorTempKelvin", it) }
+                    put("minKelvin", light.minKelvin)
+                    put("maxKelvin", light.maxKelvin)
+                    light.rgbColor?.let { rgb ->
+                        put("rgbColor", JSONArray(rgb))
+                    }
+                    put("supportsColorTemp", light.supportsColorTemp)
+                    put("supportsRgb", light.supportsRgb)
+                    light.colorMode?.let { put("colorMode", it) }
+                }
+                arr.put(obj)
+            }
+            prefs.edit().putString("cached_lights_list", arr.toString()).apply()
+        } catch (_: Exception) {}
+    }
+
+
     companion object {
         private const val KEY_UID = "user_uid"
         private const val KEY_PHONE = "user_phone"
@@ -146,3 +290,4 @@ class PreferencesManager(context: Context) {
         private const val KEY_THEME_MODE = "app_theme_mode"
     }
 }
+

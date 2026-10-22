@@ -16,6 +16,7 @@ interface HomeAssistantRepository {
     suspend fun testConnection(serverUrl: String, accessToken: String): Result<HomeAssistantConfig>
     suspend fun saveConfig(config: HomeAssistantConfig)
     suspend fun disconnect()
+    suspend fun syncAll(): Result<Boolean>
     suspend fun fetchPowerMeterData(): Result<PowerMeterData>
     suspend fun fetchDailyEnergyHistory(days: Int = 7): Result<List<DailyEnergyRecord>>
     suspend fun fetchAllEntities(): Result<List<HaEntity>>
@@ -26,6 +27,7 @@ interface HomeAssistantRepository {
     suspend fun setLightColorTemp(entityId: String, kelvin: Int): Result<Boolean>
     suspend fun setLightRgbColor(entityId: String, red: Int, green: Int, blue: Int): Result<Boolean>
     suspend fun turnAllLights(turnOn: Boolean): Result<Boolean>
+    suspend fun renameLight(entityId: String, newName: String): Result<Boolean>
     fun startRealtimeStream()
     fun stopRealtimeStream()
 }
