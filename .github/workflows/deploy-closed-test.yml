@@ -50,7 +50,7 @@ jobs:
           serviceAccountJsonPlainText: ${{ secrets.SERVICE_ACCOUNT_JSON }}
           packageName: shuzuko.home
           releaseFiles: app/build/outputs/bundle/release/app-release.aab
-          track: alpha # Alpha là track mặc định của Closed Testing
+          tracks: alpha # Alpha là track mặc định của Closed Testing
           status: completed
           releaseName: "Build #${{ github.run_number }} - Shuzuko Home"
           whatsNewDirectory: distribution/whatsnew
