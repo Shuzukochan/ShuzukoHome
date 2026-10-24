@@ -114,6 +114,7 @@ fun HomeScreen(
                 isSyncingAll = true
                 syncErrorMessage = null
                 val res = haRepo.syncAll()
+                haRepo.fetchDailyEnergyHistory(days = 14)
                 isSyncingAll = false
                 if (res.isFailure) {
                     val msg = res.exceptionOrNull()?.message
@@ -138,8 +139,14 @@ fun HomeScreen(
     // Tự động đồng bộ nguồn điện ngay khi mở màn hình
     LaunchedEffect(haConfig?.isConnected) {
         if (haConfig?.isConnected == true) {
-            refreshAllData()
-            haRepo.fetchDailyEnergyHistory(days = 7)
+            isSyncingAll = true
+            syncErrorMessage = null
+            val res = haRepo.syncAll()
+            isSyncingAll = false
+            if (res.isFailure) {
+                syncErrorMessage = res.exceptionOrNull()?.message ?: "Không thể kết nối máy chủ Home Assistant"
+            }
+            haRepo.fetchDailyEnergyHistory(days = 14)
         }
     }
 
@@ -312,9 +319,7 @@ fun HomeScreen(
         // Hộp thoại biểu đồ chi tiết sử dụng điện theo ngày và theo tháng
         if (showEnergyChartDialog) {
             LaunchedEffect(Unit) {
-                if (dailyHistory.isEmpty()) {
-                    haRepo.fetchDailyEnergyHistory(days = 7)
-                }
+                haRepo.fetchDailyEnergyHistory(days = 14)
             }
             EnergyChartDialog(
                 powerData = powerData,

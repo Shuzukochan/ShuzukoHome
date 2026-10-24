@@ -293,6 +293,7 @@ class HomeAssistantRepositoryImpl(
         var detectedMonthKwh: Double? = null
         var detectedEnergyEntityId: String? = null
         var detectedTodayEntityId: String? = null
+        var hasExactTodaySensor: Boolean = false
         var detectedVoltage: Double? = null
         var detectedCurrent: Double? = null
         var detectedPowerFactor: Double? = null
@@ -435,13 +436,21 @@ class HomeAssistantRepositoryImpl(
                     unit.equals("V", ignoreCase = true) || unit.equals("A", ignoreCase = true) ||
                     unit.equals("mA", ignoreCase = true) || unit.equals("°c", ignoreCase = true) || unit.equals("c", ignoreCase = true)
 
-            if (!isExcludedFromEnergy) {
+            val isExactDienHomNay = entityId == "sensor.dien_hom_nay" ||
+                    entityId.contains("dien_hom_nay") ||
+                    fnLower == "dien hom nay" ||
+                    fnLower == "điện hôm nay" ||
+                    fnLower.contains("dien hom nay") ||
+                    fnLower.contains("điện hôm nay")
+
+            val isGeneralTodayHelper = (isEnergyUnit || isEnergyClass) && (
+                entityId.contains("hom_nay") || entityId.contains("daily") || entityId.contains("today") ||
+                fnLower.contains("hôm nay") || fnLower.contains("hom nay") || (fnLower.contains("ngày") && !fnLower.contains("nhiệt độ"))
+            )
+
+            if (!isExcludedFromEnergy || isExactDienHomNay) {
                 // Utility Meter ngày
-                val isTodayHelper = (isEnergyUnit || isEnergyClass) && (
-                    entityId.contains("dien_hom_nay") || entityId.contains("hom_nay") || entityId.contains("daily") || entityId.contains("today") ||
-                    fnLower.contains("hôm nay") || fnLower.contains("hom nay") || (fnLower.contains("ngày") && !fnLower.contains("nhiệt độ"))
-                )
-                if (isTodayHelper) {
+                if (isExactDienHomNay || (!hasExactTodaySensor && isGeneralTodayHelper)) {
                     val dailyNum = if (unit.equals("Wh", ignoreCase = true)) stateNum / 1000.0 else stateNum
                     if (dailyNum >= 0) {
                         detectedTodayKwh = dailyNum
@@ -449,6 +458,9 @@ class HomeAssistantRepositoryImpl(
                         val fullEntityId = entity.optString("entity_id", "")
                         detectedTodayEntityId = fullEntityId
                         lastDetectedTodayEntityId = fullEntityId
+                        if (isExactDienHomNay) {
+                            hasExactTodaySensor = true
+                        }
                         val src = attrs.optString("source", "")
                         if (src.isNotBlank() && lastDetectedEnergyEntityId.isNullOrBlank()) {
                             lastDetectedEnergyEntityId = src
@@ -1378,26 +1390,100 @@ class HomeAssistantRepositoryImpl(
             return@withContext Result.success(_dailyEnergyHistoryFlow.value)
         }
 
-        val todayId = _powerMeterDataFlow.value?.todayEnergyEntityId ?: lastDetectedTodayEntityId
-        val cumulativeId = _powerMeterDataFlow.value?.energyEntityId ?: lastDetectedEnergyEntityId
-        // Ưu tiên cảm biến Utility Meter ngày ('Dien Hom Nay') vì chứa dữ liệu tích luỹ từng ngày rõ ràng nhất
-        val targetEntityId = todayId?.takeIf { it.isNotBlank() } ?: cumulativeId
+        val cleanUrl = normalizeUrl(config.serverUrl)
+        val cleanToken = config.accessToken.trim()
+
+        var targetEntityId = _powerMeterDataFlow.value?.todayEnergyEntityId ?: lastDetectedTodayEntityId
+        var isDailyUtilitySensor = !targetEntityId.isNullOrBlank() && (targetEntityId.contains("dien_hom_nay") || targetEntityId.contains("hom_nay"))
+        var liveTodaySensorVal: Double? = null
+
+        // Tự động quét trực tiếp /api/states để tìm chính xác entity "Dien Hom Nay"
+        try {
+            val statesReq = Request.Builder()
+                .url("$cleanUrl/api/states")
+                .header("Authorization", "Bearer $cleanToken")
+                .get()
+                .build()
+            client.newCall(statesReq).execute().use { stResp ->
+                if (stResp.isSuccessful) {
+                    val stBody = stResp.body?.string().orEmpty()
+                    val allStates = JSONArray(stBody)
+                    var exactEid: String? = null
+                    var fallbackUtilityEid: String? = null
+                    var cumulativeEid: String? = null
+
+                    for (i in 0 until allStates.length()) {
+                        val obj = allStates.optJSONObject(i) ?: continue
+                        val eid = obj.optString("entity_id", "")
+                        val eidLower = eid.lowercase()
+                        val stateStr = obj.optString("state", "")
+                        val stateVal = stateStr.toDoubleOrNull()
+                        val attrs = obj.optJSONObject("attributes") ?: JSONObject()
+                        val fnLower = attrs.optString("friendly_name", "").lowercase()
+
+                        if (!eidLower.startsWith("sensor.")) continue
+
+                        val isExact = eidLower == "sensor.dien_hom_nay" ||
+                                eidLower.contains("dien_hom_nay") ||
+                                fnLower == "dien hom nay" ||
+                                fnLower == "điện hôm nay" ||
+                                fnLower.contains("dien hom nay") ||
+                                fnLower.contains("điện hôm nay")
+
+                        if (isExact) {
+                            exactEid = eid
+                            if (stateVal != null && stateVal >= 0) {
+                                liveTodaySensorVal = stateVal
+                            }
+                            break
+                        }
+
+                        if (fallbackUtilityEid == null && (eidLower.contains("hom_nay") || fnLower.contains("hôm nay") || fnLower.contains("hom nay") || eidLower.contains("daily_energy")) && !eidLower.contains("thang") && !fnLower.contains("tháng")) {
+                            fallbackUtilityEid = eid
+                            if (stateVal != null && stateVal >= 0 && liveTodaySensorVal == null) {
+                                liveTodaySensorVal = stateVal
+                            }
+                        }
+
+                        if (cumulativeEid == null && (eidLower.contains("power_consumption_power_consumption") || eidLower.contains("total_energy") || (eidLower.contains("power_consumption") && !eidLower.contains("electrical_power")))) {
+                            cumulativeEid = eid
+                        }
+                    }
+
+                    if (exactEid != null) {
+                        targetEntityId = exactEid
+                        isDailyUtilitySensor = true
+                        lastDetectedTodayEntityId = exactEid
+                    } else if (targetEntityId.isNullOrBlank() && fallbackUtilityEid != null) {
+                        targetEntityId = fallbackUtilityEid
+                        isDailyUtilitySensor = true
+                        lastDetectedTodayEntityId = fallbackUtilityEid
+                    } else if (targetEntityId.isNullOrBlank() && cumulativeEid != null) {
+                        targetEntityId = cumulativeEid
+                        isDailyUtilitySensor = false
+                        lastDetectedEnergyEntityId = cumulativeEid
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+
+        if (targetEntityId.isNullOrBlank()) {
+            targetEntityId = _powerMeterDataFlow.value?.energyEntityId ?: lastDetectedEnergyEntityId
+            isDailyUtilitySensor = false
+        }
         if (targetEntityId.isNullOrBlank()) {
             return@withContext Result.success(_dailyEnergyHistoryFlow.value)
         }
-        val isDailyUtilitySensor = !todayId.isNullOrBlank() && targetEntityId == todayId
 
         try {
+            val queryDays = maxOf(14, days)
             val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
-            cal.add(Calendar.DAY_OF_YEAR, -days)
+            cal.add(Calendar.DAY_OF_YEAR, -queryDays)
             val isoFormatter = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
                 timeZone = TimeZone.getTimeZone("UTC")
             }
             val isoStart = isoFormatter.format(cal.time)
 
-            val cleanUrl = normalizeUrl(config.serverUrl)
-            val cleanToken = config.accessToken.trim()
-            // Không dùng minimal_response để Home Assistant không lược bỏ last_updated / last_changed ở các item giữa
             val request = Request.Builder()
                 .url("$cleanUrl/api/history/period/$isoStart?filter_entity_id=$targetEntityId&no_attributes")
                 .header("Authorization", "Bearer $cleanToken")
@@ -1407,66 +1493,78 @@ class HomeAssistantRepositoryImpl(
 
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    val fallback = if (_dailyEnergyHistoryFlow.value.isEmpty()) generateFallbackDailyRecords(days) else _dailyEnergyHistoryFlow.value
+                    val fallback = if (_dailyEnergyHistoryFlow.value.isEmpty()) generateFallbackDailyRecords(queryDays) else _dailyEnergyHistoryFlow.value
                     _dailyEnergyHistoryFlow.value = fallback
                     return@withContext Result.success(fallback)
                 }
                 val body = response.body?.string().orEmpty()
                 val outerArray = JSONArray(body)
                 if (outerArray.length() == 0) {
-                    val fallback = if (_dailyEnergyHistoryFlow.value.isEmpty()) generateFallbackDailyRecords(days) else _dailyEnergyHistoryFlow.value
+                    val fallback = if (_dailyEnergyHistoryFlow.value.isEmpty()) generateFallbackDailyRecords(queryDays) else _dailyEnergyHistoryFlow.value
                     _dailyEnergyHistoryFlow.value = fallback
                     return@withContext Result.success(fallback)
                 }
                 val statesArray = outerArray.optJSONArray(0)
                 if (statesArray == null || statesArray.length() == 0) {
-                    val fallback = if (_dailyEnergyHistoryFlow.value.isEmpty()) generateFallbackDailyRecords(days) else _dailyEnergyHistoryFlow.value
+                    val fallback = if (_dailyEnergyHistoryFlow.value.isEmpty()) generateFallbackDailyRecords(queryDays) else _dailyEnergyHistoryFlow.value
                     _dailyEnergyHistoryFlow.value = fallback
                     return@withContext Result.success(fallback)
                 }
 
-                val entries = mutableListOf<Pair<Date, Double>>()
                 val isoParser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
                     timeZone = TimeZone.getTimeZone("UTC")
                 }
+                val zoneId = try {
+                    java.time.ZoneId.systemDefault()
+                } catch (_: Exception) {
+                    java.time.ZoneId.of("Asia/Ho_Chi_Minh")
+                }
+
+                val entries = mutableListOf<Pair<java.time.LocalDate, Double>>()
 
                 for (i in 0 until statesArray.length()) {
                     val stateObj = statesArray.optJSONObject(i) ?: continue
                     val stateNum = stateObj.optString("state", "").toDoubleOrNull() ?: continue
-                    if (stateNum < 0.0) continue // Cho phép mốc 0.0 lúc nửa đêm reset
-                    // Hỗ trợ cả last_changed và last_updated
+                    if (stateNum < 0.0) continue
                     val rawDateStr = stateObj.optString("last_changed").takeIf { it.isNotBlank() }
                         ?: stateObj.optString("last_updated").takeIf { it.isNotBlank() }
                         ?: continue
-                    val cleanDateStr = if (rawDateStr.length >= 19) rawDateStr.substring(0, 19) else rawDateStr
-                    val parsedDate = try {
-                        isoParser.parse(cleanDateStr)
+
+                    val localDate = try {
+                        java.time.OffsetDateTime.parse(rawDateStr).atZoneSameInstant(zoneId).toLocalDate()
                     } catch (_: Exception) {
-                        null
+                        try {
+                            val cleanDateStr = if (rawDateStr.length >= 19) rawDateStr.substring(0, 19) else rawDateStr
+                            val parsedDate = isoParser.parse(cleanDateStr)
+                            if (parsedDate != null) {
+                                val c = Calendar.getInstance().apply { time = parsedDate }
+                                java.time.LocalDate.of(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
+                            } else null
+                        } catch (_: Exception) {
+                            null
+                        }
                     }
-                    if (parsedDate != null) {
-                        entries.add(parsedDate to stateNum)
+
+                    if (localDate != null) {
+                        entries.add(localDate to stateNum)
                     }
                 }
 
-                val localDayFormatter = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-                val todayStr = localDayFormatter.format(Date())
-                val currentMonthStr = SimpleDateFormat("yyyy-MM", Locale.getDefault()).format(Date())
+                val todayLocalDate = java.time.LocalDate.now(zoneId)
+                val todayStr = todayLocalDate.toString()
+                val currentMonthPrefix = todayStr.substring(0, 7) // "yyyy-MM"
 
-                // Đảm bảo luôn đủ các cột ngày gần nhất (tối thiểu 7 ngày) kết thúc ở Hôm Nay
-                val targetDayCount = maxOf(7, days)
-                val targetDates = mutableListOf<String>()
+                val targetDayCount = queryDays
+                val targetLocalDates = mutableListOf<java.time.LocalDate>()
                 for (d in (targetDayCount - 1) downTo 0) {
-                    val c = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -d) }
-                    targetDates.add(localDayFormatter.format(c.time))
+                    targetLocalDates.add(todayLocalDate.minusDays(d.toLong()))
                 }
 
-                val sortedEntries = entries.sortedBy { it.first }
-                val entriesByDay = sortedEntries.groupBy { localDayFormatter.format(it.first) }
+                val entriesByDay = entries.groupBy { it.first }
 
                 val currentPower = _powerMeterDataFlow.value
-                val liveTodayKwh = currentPower?.todayKwh ?: 0.0
-                val liveTotalKwh = currentPower?.totalEnergyKwh ?: (sortedEntries.lastOrNull()?.second ?: 0.0)
+                val liveTodayKwh = liveTodaySensorVal ?: currentPower?.todayKwh ?: 0.0
+                val liveTotalKwh = currentPower?.totalEnergyKwh ?: (entries.lastOrNull()?.second ?: 0.0)
 
                 val parsedRecords = mutableListOf<DailyEnergyRecord>()
                 var todayStartFromHA: Double? = null
@@ -1474,17 +1572,18 @@ class HomeAssistantRepositoryImpl(
 
                 if (isDailyUtilitySensor) {
                     // Xử lý dữ liệu từ cảm biến Utility Meter ngày ('Dien Hom Nay')
-                    for (dayStr in targetDates) {
-                        val dayEntries = entriesByDay[dayStr]
+                    for (tDate in targetLocalDates) {
+                        val dayStr = tDate.toString()
+                        val dayEntries = entriesByDay[tDate]
                         val maxValInDay = dayEntries?.maxOfOrNull { it.second } ?: 0.0
-                        val kwhUsed = if (dayStr == todayStr) {
+                        val kwhUsed = if (tDate == todayLocalDate) {
                             if (liveTodayKwh > 0.0) liveTodayKwh else maxValInDay
                         } else {
                             maxValInDay
                         }
                         val cost = calculateEstimatedElectricCost(kwhUsed)
 
-                        if (dayStr == todayStr) {
+                        if (tDate == todayLocalDate) {
                             todayStartFromHA = 0.0
                         }
 
@@ -1501,12 +1600,12 @@ class HomeAssistantRepositoryImpl(
                     }
                 } else {
                     // Xử lý dữ liệu từ cảm biến công tơ tổng tích luỹ (Cumulative Meter)
-                    var runningPreviousKwh: Double? = sortedEntries.firstOrNull()?.second
+                    var runningPreviousKwh: Double? = entries.firstOrNull()?.second
 
-                    for (dayStr in targetDates) {
-                        val dayEntries = entriesByDay[dayStr]
-                        if (dayStr == todayStr) {
-                            // Ngày Hôm nay: Ưu tiên dùng số đo trực tiếp liveTodayKwh chính xác 100%
+                    for (tDate in targetLocalDates) {
+                        val dayStr = tDate.toString()
+                        val dayEntries = entriesByDay[tDate]
+                        if (tDate == todayLocalDate) {
                             val endKwh = liveTotalKwh
                             val startKwh = if (liveTodayKwh > 0.0 && liveTotalKwh >= liveTodayKwh) {
                                 liveTotalKwh - liveTodayKwh
@@ -1529,7 +1628,6 @@ class HomeAssistantRepositoryImpl(
                             )
                             runningPreviousKwh = endKwh
                         } else {
-                            // Ngày quá khứ: Nếu không có bản ghi thay đổi, giữ nguyên mốc chỉ số và tiêu thụ = 0.0
                             if (dayEntries.isNullOrEmpty()) {
                                 val kwh = runningPreviousKwh ?: 0.0
                                 parsedRecords.add(
@@ -1554,7 +1652,7 @@ class HomeAssistantRepositoryImpl(
                                 }
                                 val cost = calculateEstimatedElectricCost(kwhUsed)
 
-                                if (dayStr.startsWith(currentMonthStr)) {
+                                if (dayStr.startsWith(currentMonthPrefix)) {
                                     if (earliestMonthStartFromHA == null || startKwh < earliestMonthStartFromHA!!) {
                                         earliestMonthStartFromHA = startKwh
                                     }
@@ -1587,24 +1685,27 @@ class HomeAssistantRepositoryImpl(
                 }
                 if (earliestMonthStartFromHA != null) {
                     ramMonthStartKwh = earliestMonthStartFromHA
-                    ramMonthDate = currentMonthStr
+                    ramMonthDate = currentMonthPrefix
                 }
 
                 // Cập nhật lại số liệu hiển thị trên màn hình
                 if (currentPower != null) {
                     val liveTotal = currentPower.totalEnergyKwh
-                    val liveToday = if (hasTodayUtilityHelper) currentPower.todayKwh else if (ramTodayStartKwh != null) maxOf(0.0, liveTotal - ramTodayStartKwh!!) else currentPower.todayKwh
+                    val liveToday = if (hasTodayUtilityHelper || isDailyUtilitySensor) liveTodayKwh else if (ramTodayStartKwh != null) maxOf(0.0, liveTotal - ramTodayStartKwh!!) else currentPower.todayKwh
                     val liveMonth = if (hasMonthUtilityHelper) currentPower.monthKwh else if (ramMonthStartKwh != null) maxOf(0.0, liveTotal - ramMonthStartKwh!!) else currentPower.monthKwh
                     val liveMonthCost = calculateEstimatedElectricCost(liveMonth)
                     val liveTodayCost = calculateDailyCost(liveToday, liveMonth, liveMonthCost)
 
-                    _powerMeterDataFlow.value = currentPower.copy(
+                    val updated = currentPower.copy(
                         todayKwh = liveToday,
                         monthKwh = liveMonth,
                         dailyKwh = liveToday,
+                        todayEnergyEntityId = if (isDailyUtilitySensor) targetEntityId else currentPower.todayEnergyEntityId,
                         todayCostVnd = liveTodayCost,
                         estimatedCostVnd = liveMonthCost
                     )
+                    _powerMeterDataFlow.value = updated
+                    preferencesManager.saveCachedPowerMeterData(updated)
                 }
 
                 Result.success(formatted)
@@ -1617,12 +1718,13 @@ class HomeAssistantRepositoryImpl(
     }
 
     private fun formatDayLabels(records: List<DailyEnergyRecord>): List<DailyEnergyRecord> {
-        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-        val cal = Calendar.getInstance()
-        cal.add(Calendar.DAY_OF_YEAR, -1)
-        val yesterdayStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(cal.time)
-        val displaySdf = SimpleDateFormat("dd/MM", Locale.getDefault())
-        val parseSdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+        val zoneId = try {
+            java.time.ZoneId.systemDefault()
+        } catch (_: Exception) {
+            java.time.ZoneId.of("Asia/Ho_Chi_Minh")
+        }
+        val todayStr = java.time.LocalDate.now(zoneId).toString()
+        val yesterdayStr = java.time.LocalDate.now(zoneId).minusDays(1).toString()
 
         return records.map { item ->
             val label = when (item.date) {
@@ -1630,8 +1732,8 @@ class HomeAssistantRepositoryImpl(
                 yesterdayStr -> "Hôm qua"
                 else -> {
                     try {
-                        val d = parseSdf.parse(item.date)
-                        if (d != null) displaySdf.format(d) else item.date
+                        val parts = item.date.split("-")
+                        if (parts.size == 3) "${parts[2]}/${parts[1]}" else item.date
                     } catch (_: Exception) {
                         item.date
                     }

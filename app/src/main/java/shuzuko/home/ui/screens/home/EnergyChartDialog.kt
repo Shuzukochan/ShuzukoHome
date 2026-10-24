@@ -579,8 +579,14 @@ private fun DailyChartContent(
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
+                                val formattedDate = try {
+                                    val parts = current.date.split("-")
+                                    if (parts.size == 3) "${parts[2]}/${parts[1]}/${parts[0]}" else current.date
+                                } catch (_: Exception) {
+                                    current.date
+                                }
                                 Text(
-                                    text = "${current.dayLabel} (${current.date})",
+                                    text = "${current.dayLabel} ($formattedDate)",
                                     color = textPrimary,
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Bold
@@ -604,6 +610,8 @@ private fun DailyChartContent(
                             Text(
                                 text = if (current.startKwh > 0 && current.endKwh > 0 && current.startKwh != current.endKwh) {
                                     "Chỉ số: ${String.format(java.util.Locale.US, "%.2f", current.startKwh)} → ${String.format(java.util.Locale.US, "%.2f", current.endKwh)}"
+                                } else if (current.endKwh > 0) {
+                                    "Tiêu thụ: 0.00 → ${String.format(java.util.Locale.US, "%.2f", current.endKwh)} kWh"
                                 } else {
                                     "Cảm biến: Điện hôm nay (Home Assistant)"
                                 },
@@ -658,8 +666,14 @@ private fun DailyChartContent(
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold
                         )
+                        val formattedItemDate = try {
+                            val parts = item.date.split("-")
+                            if (parts.size == 3) "${parts[2]}/${parts[1]}/${parts[0]}" else item.date
+                        } catch (_: Exception) {
+                            item.date
+                        }
                         Text(
-                            text = item.date,
+                            text = formattedItemDate,
                             color = textSecondary,
                             fontSize = 10.sp
                         )
