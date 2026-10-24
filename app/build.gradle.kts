@@ -10,12 +10,15 @@ android {
         version = release(37)
     }
 
+    val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+
     defaultConfig {
         applicationId = "shuzuko.home"
         minSdk = 29
         targetSdk = 37
-        versionCode = 3
-        versionName = "1.0.2"
+        // Tự động tăng versionCode và versionName trên GitHub Actions, khi chạy máy cục bộ giữ nguyên
+        versionCode = if (ciRunNumber != null) 10 + ciRunNumber else 4
+        versionName = if (ciRunNumber != null) "1.0.$ciRunNumber" else "1.0.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
