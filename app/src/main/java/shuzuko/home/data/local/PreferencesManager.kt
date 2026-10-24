@@ -181,7 +181,27 @@ class PreferencesManager(context: Context) {
                 todayCostVnd = json.optLong("todayCostVnd", 0L),
                 estimatedCostVnd = json.optLong("estimatedCostVnd", 0L),
                 powerEntityName = json.optString("powerEntityName", "Công tơ điện"),
-                lastUpdated = json.optString("lastUpdated", "")
+                lastUpdated = json.optString("lastUpdated", ""),
+                selfTestEntityId = json.optString("selfTestEntityId").takeIf { it.isNotBlank() },
+                isSelfTesting = json.optBoolean("isSelfTesting", false),
+                lastSelfTestTime = json.optString("lastSelfTestTime").takeIf { it.isNotBlank() },
+                childLockEntityId = json.optString("childLockEntityId").takeIf { it.isNotBlank() },
+                isChildLockOn = json.optBoolean("isChildLockOn", false),
+                leakageProtEntityId = json.optString("leakageProtEntityId").takeIf { it.isNotBlank() },
+                isLeakageProtOn = json.optBoolean("isLeakageProtOn", true),
+                buzzerEntityId = json.optString("buzzerEntityId").takeIf { it.isNotBlank() },
+                isBuzzerOn = json.optBoolean("isBuzzerOn", true),
+                displayEntityId = json.optString("displayEntityId").takeIf { it.isNotBlank() },
+                isDisplayOn = json.optBoolean("isDisplayOn", true),
+                indicatorLedEntityId = json.optString("indicatorLedEntityId").takeIf { it.isNotBlank() },
+                isIndicatorLedOn = json.optBoolean("isIndicatorLedOn", true),
+                frequencyHz = if (json.has("frequencyHz")) json.optDouble("frequencyHz") else null,
+                leakageLimitMa = if (json.has("leakageLimitMa")) json.optDouble("leakageLimitMa") else null,
+                overcurrentLimitA = if (json.has("overcurrentLimitA")) json.optDouble("overcurrentLimitA") else null,
+                overvoltageLimitV = if (json.has("overvoltageLimitV")) json.optDouble("overvoltageLimitV") else null,
+                undervoltageLimitV = if (json.has("undervoltageLimitV")) json.optDouble("undervoltageLimitV") else null,
+                tempLimitC = if (json.has("tempLimitC")) json.optDouble("tempLimitC") else null,
+                powerLimitW = if (json.has("powerLimitW")) json.optDouble("powerLimitW") else null
             )
         } catch (_: Exception) {
             null
@@ -201,6 +221,7 @@ class PreferencesManager(context: Context) {
                 data.powerFactor?.let { put("powerFactor", it) }
                 data.leakageCurrentMa?.let { put("leakageCurrentMa", it) }
                 data.temperatureC?.let { put("temperatureC", it) }
+                data.frequencyHz?.let { put("frequencyHz", it) }
                 put("deviceStatus", data.deviceStatus)
                 put("isSwitchOn", data.isSwitchOn)
                 data.switchEntityId?.let { put("switchEntityId", it) }
@@ -210,6 +231,25 @@ class PreferencesManager(context: Context) {
                 put("estimatedCostVnd", data.estimatedCostVnd)
                 put("powerEntityName", data.powerEntityName)
                 put("lastUpdated", data.lastUpdated)
+                data.selfTestEntityId?.let { put("selfTestEntityId", it) }
+                put("isSelfTesting", data.isSelfTesting)
+                data.lastSelfTestTime?.let { put("lastSelfTestTime", it) }
+                data.childLockEntityId?.let { put("childLockEntityId", it) }
+                put("isChildLockOn", data.isChildLockOn)
+                data.leakageProtEntityId?.let { put("leakageProtEntityId", it) }
+                put("isLeakageProtOn", data.isLeakageProtOn)
+                data.buzzerEntityId?.let { put("buzzerEntityId", it) }
+                put("isBuzzerOn", data.isBuzzerOn)
+                data.displayEntityId?.let { put("displayEntityId", it) }
+                put("isDisplayOn", data.isDisplayOn)
+                data.indicatorLedEntityId?.let { put("indicatorLedEntityId", it) }
+                put("isIndicatorLedOn", data.isIndicatorLedOn)
+                data.leakageLimitMa?.let { put("leakageLimitMa", it) }
+                data.overcurrentLimitA?.let { put("overcurrentLimitA", it) }
+                data.overvoltageLimitV?.let { put("overvoltageLimitV", it) }
+                data.undervoltageLimitV?.let { put("undervoltageLimitV", it) }
+                data.tempLimitC?.let { put("tempLimitC", it) }
+                data.powerLimitW?.let { put("powerLimitW", it) }
             }
             prefs.edit().putString("cached_power_meter_data", json.toString()).apply()
         } catch (_: Exception) {}

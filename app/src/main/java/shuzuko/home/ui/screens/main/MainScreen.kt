@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MonitorWeight
@@ -56,9 +57,9 @@ import shuzuko.home.ui.screens.settings.SettingsScreen
 import shuzuko.home.ui.theme.ElectricBlue
 
 enum class MainTab(val title: String, val icon: ImageVector) {
-    HOME("Trang chủ", Icons.Rounded.Home),
-    HEALTH("Sức khỏe", Icons.Rounded.MonitorWeight),
+    HOME("Điện năng", Icons.Rounded.Bolt),
     DEVICES("Thiết bị", Icons.Rounded.Devices),
+    HEALTH("Sức khỏe", Icons.Rounded.MonitorWeight),
     SETTINGS("Cài đặt", Icons.Rounded.Settings)
 }
 

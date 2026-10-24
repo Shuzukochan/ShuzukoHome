@@ -300,10 +300,30 @@ class HomeAssistantRepositoryImpl(
         var detectedPowerFactor: Double? = null
         var detectedLeakageCurrentMa: Double? = null
         var detectedTemperatureC: Double? = null
+        var detectedFrequencyHz: Double? = null
         var detectedDeviceStatus: String = "An toàn"
         var detectedSwitchEntityId: String? = null
         var detectedIsSwitchOn: Boolean = true
         var sensorFriendlyName: String = "Công tơ điện Xiaomi MIoT"
+
+        var detectedSelfTestEntityId: String? = null
+        var detectedChildLockEntityId: String? = null
+        var detectedIsChildLockOn: Boolean = false
+        var detectedLeakageProtEntityId: String? = null
+        var detectedIsLeakageProtOn: Boolean = true
+        var detectedBuzzerEntityId: String? = null
+        var detectedIsBuzzerOn: Boolean = true
+        var detectedDisplayEntityId: String? = null
+        var detectedIsDisplayOn: Boolean = true
+        var detectedIndicatorLedEntityId: String? = null
+        var detectedIsIndicatorLedOn: Boolean = true
+
+        var detectedLeakageLimitMa: Double? = null
+        var detectedOvercurrentLimitA: Double? = null
+        var detectedOvervoltageLimitV: Double? = null
+        var detectedUndervoltageLimitV: Double? = null
+        var detectedTempLimitC: Double? = null
+        var detectedPowerLimitW: Double? = null
 
         for (i in 0 until jsonArray.length()) {
             val entity = jsonArray.optJSONObject(i) ?: continue
@@ -316,17 +336,88 @@ class HomeAssistantRepositoryImpl(
             val friendlyName = attrs.optString("friendly_name", "")
             val fnLower = friendlyName.lowercase()
 
-            // Kiểm tra công tắc/aptomat đóng ngắt nguồn điện (Switch/Valve)
-            if (entityId.startsWith("switch.") || entityId.startsWith("valve.")) {
-                val isExcluded = entityId.contains("child") || fnLower.contains("child") ||
-                        entityId.contains("buzzer") || fnLower.contains("buzzer") ||
-                        entityId.contains("display") || fnLower.contains("display") ||
-                        entityId.contains("alarm") || fnLower.contains("alarm") ||
-                        entityId.contains("setting") || fnLower.contains("setting") ||
-                        entityId.contains("leakage_prot") || fnLower.contains("leakage protection") ||
-                        entityId.contains("self_test") || fnLower.contains("self-test")
+            // 0. Quét nhận diện các tính năng Aptomat Sanmei / Xiaomi MIoT
+            val isSelfTest = entityId.contains("self_test") || entityId.contains("zijian") || entityId.contains("zi_jian") ||
+                    entityId.contains("leakage_test") || entityId.contains("test_cb") ||
+                    fnLower.contains("self-test") || fnLower.contains("tự kiểm") || fnLower.contains("test cb") || fnLower.contains("zijian")
+            if (isSelfTest && (entityId.startsWith("button.") || entityId.startsWith("switch."))) {
+                detectedSelfTestEntityId = entity.optString("entity_id", "")
+            }
 
-                if (!isExcluded) {
+            val isChildLock = entityId.contains("child") || entityId.contains("tongsuo") ||
+                    fnLower.contains("child lock") || fnLower.contains("khóa trẻ em") || fnLower.contains("khóa phím")
+            if (isChildLock && entityId.startsWith("switch.")) {
+                detectedChildLockEntityId = entity.optString("entity_id", "")
+                detectedIsChildLockOn = stateStr.equals("on", true)
+            }
+
+            val isLeakageProt = entityId.contains("leakage_prot") || entityId.contains("leakage_protection") ||
+                    entityId.contains("loudianbaohu") || fnLower.contains("leakage protection") ||
+                    fnLower.contains("bảo vệ dòng rò") || fnLower.contains("chống rò")
+            if (isLeakageProt && entityId.startsWith("switch.")) {
+                detectedLeakageProtEntityId = entity.optString("entity_id", "")
+                detectedIsLeakageProtOn = stateStr.equals("on", true)
+            }
+
+            val isBuzzer = entityId.contains("buzzer") || entityId.contains("fengmingqi") ||
+                    fnLower.contains("buzzer") || fnLower.contains("còi") || fnLower.contains("tiếng bíp")
+            if (isBuzzer && entityId.startsWith("switch.")) {
+                detectedBuzzerEntityId = entity.optString("entity_id", "")
+                detectedIsBuzzerOn = stateStr.equals("on", true)
+            }
+
+            val isDisplay = entityId.contains("display") || entityId.contains("xianshi") || entityId.contains("backlight") ||
+                    fnLower.contains("display") || fnLower.contains("màn hình") || fnLower.contains("đèn nền")
+            if (isDisplay && entityId.startsWith("switch.")) {
+                detectedDisplayEntityId = entity.optString("entity_id", "")
+                detectedIsDisplayOn = stateStr.equals("on", true)
+            }
+
+            val isIndicator = (entityId.contains("indicator") || fnLower.contains("indicator") ||
+                    fnLower.contains("đèn báo") || fnLower.contains("chỉ thị") ||
+                    entityId.endsWith(".led") || fnLower == "led") &&
+                    (entityId.startsWith("switch.") || entityId.startsWith("light."))
+            if (isIndicator) {
+                detectedIndicatorLedEntityId = entity.optString("entity_id", "")
+                detectedIsIndicatorLedOn = stateStr.equals("on", true)
+            }
+
+            // Quét các ngưỡng bảo vệ an toàn (nếu có entity tương ứng trên HA)
+            if (stateNum != null) {
+                if (entityId.contains("leakage") && (entityId.contains("threshold") || entityId.contains("limit") || fnLower.contains("ngưỡng"))) {
+                    detectedLeakageLimitMa = stateNum
+                }
+                if ((entityId.contains("overcurrent") || (entityId.contains("current") && (entityId.contains("limit") || entityId.contains("threshold")))) && stateNum in 1.0..100.0) {
+                    detectedOvercurrentLimitA = stateNum
+                }
+                if ((entityId.contains("overvoltage") || (entityId.contains("voltage") && (entityId.contains("high") || entityId.contains("upper")))) && stateNum in 200.0..300.0) {
+                    detectedOvervoltageLimitV = stateNum
+                }
+                if ((entityId.contains("undervoltage") || (entityId.contains("voltage") && (entityId.contains("low") || entityId.contains("lower")))) && stateNum in 100.0..220.0) {
+                    detectedUndervoltageLimitV = stateNum
+                }
+                if ((entityId.contains("temperature") && (entityId.contains("limit") || entityId.contains("threshold"))) && stateNum in 40.0..120.0) {
+                    detectedTempLimitC = stateNum
+                }
+                if ((entityId.contains("power") && (entityId.contains("limit") || entityId.contains("threshold"))) && stateNum in 500.0..50000.0) {
+                    detectedPowerLimitW = stateNum
+                }
+            }
+
+            // Tần số lưới điện (Frequency: Hz)
+            val isFrequency = deviceClass == "frequency" || entityId.contains("frequency") || fnLower.contains("frequency") ||
+                    fnLower.contains("tần số") || unit.equals("hz", true)
+            if (isFrequency && stateNum != null && stateNum in 40.0..70.0) {
+                detectedFrequencyHz = stateNum
+            }
+
+            // Kiểm tra công tắc chính đóng ngắt nguồn điện (Main Breaker Switch)
+            if (entityId.startsWith("switch.") || entityId.startsWith("valve.")) {
+                val isAuxBreakerSwitch = isChildLock || isBuzzer || isDisplay || isLeakageProt || isSelfTest || isIndicator ||
+                        entityId.contains("alarm") || fnLower.contains("alarm") ||
+                        entityId.contains("setting") || fnLower.contains("setting")
+
+                if (!isAuxBreakerSwitch) {
                     if (entityId.contains("valve_switch") || fnLower.contains("valve switch")) {
                         detectedSwitchEntityId = entity.optString("entity_id", "")
                         detectedIsSwitchOn = stateStr.equals("on", ignoreCase = true) || stateStr.equals("open", ignoreCase = true)
@@ -625,6 +716,7 @@ class HomeAssistantRepositoryImpl(
             powerFactor = detectedPowerFactor,
             leakageCurrentMa = detectedLeakageCurrentMa,
             temperatureC = detectedTemperatureC,
+            frequencyHz = detectedFrequencyHz,
             deviceStatus = detectedDeviceStatus,
             isSwitchOn = detectedIsSwitchOn,
             switchEntityId = detectedSwitchEntityId,
@@ -633,7 +725,24 @@ class HomeAssistantRepositoryImpl(
             todayCostVnd = todayCost,
             estimatedCostVnd = monthCost,
             powerEntityName = sensorFriendlyName,
-            lastUpdated = updatedTime
+            lastUpdated = updatedTime,
+            selfTestEntityId = detectedSelfTestEntityId,
+            childLockEntityId = detectedChildLockEntityId,
+            isChildLockOn = detectedIsChildLockOn,
+            leakageProtEntityId = detectedLeakageProtEntityId,
+            isLeakageProtOn = detectedIsLeakageProtOn,
+            buzzerEntityId = detectedBuzzerEntityId,
+            isBuzzerOn = detectedIsBuzzerOn,
+            displayEntityId = detectedDisplayEntityId,
+            isDisplayOn = detectedIsDisplayOn,
+            indicatorLedEntityId = detectedIndicatorLedEntityId,
+            isIndicatorLedOn = detectedIsIndicatorLedOn,
+            leakageLimitMa = detectedLeakageLimitMa,
+            overcurrentLimitA = detectedOvercurrentLimitA,
+            overvoltageLimitV = detectedOvervoltageLimitV,
+            undervoltageLimitV = detectedUndervoltageLimitV,
+            tempLimitC = detectedTempLimitC,
+            powerLimitW = detectedPowerLimitW
         )
     }
 
@@ -643,10 +752,30 @@ class HomeAssistantRepositoryImpl(
             return@withContext Result.failure(IllegalStateException("Chưa kết nối Home Assistant"))
         }
 
+        // Cập nhật optimistic phản hồi ngay lập tức trên UI
+        val currentP = _powerMeterDataFlow.value
+        if (currentP != null) {
+            val updated = when (entityId) {
+                currentP.switchEntityId -> currentP.copy(isSwitchOn = turnOn)
+                currentP.childLockEntityId -> currentP.copy(isChildLockOn = turnOn)
+                currentP.leakageProtEntityId -> currentP.copy(isLeakageProtOn = turnOn)
+                currentP.buzzerEntityId -> currentP.copy(isBuzzerOn = turnOn)
+                currentP.displayEntityId -> currentP.copy(isDisplayOn = turnOn)
+                currentP.indicatorLedEntityId -> currentP.copy(isIndicatorLedOn = turnOn)
+                else -> currentP
+            }
+            _powerMeterDataFlow.value = updated
+            preferencesManager.saveCachedPowerMeterData(updated)
+        }
+
         try {
             val cleanUrl = normalizeUrl(config.serverUrl)
             val cleanToken = config.accessToken.trim()
-            val domain = if (entityId.startsWith("valve.")) "valve" else "switch"
+            val domain = when {
+                entityId.startsWith("valve.") -> "valve"
+                entityId.startsWith("light.") -> "light"
+                else -> "switch"
+            }
             val service = if (turnOn) {
                 if (domain == "valve") "open_valve" else "turn_on"
             } else {
@@ -670,6 +799,104 @@ class HomeAssistantRepositoryImpl(
                     Result.success(true)
                 } else {
                     Result.failure(IllegalStateException("Lỗi điều khiển: ${response.code}"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun triggerBreakerSelfTest(entityId: String?): Result<Boolean> = withContext(Dispatchers.IO) {
+        val config = _configFlow.value ?: preferencesManager.haConfigFlow.value
+        if (config == null || !config.isConnected) {
+            return@withContext Result.failure(IllegalStateException("Chưa kết nối Home Assistant"))
+        }
+
+        val targetEid = entityId?.takeIf { it.isNotBlank() } ?: _powerMeterDataFlow.value?.selfTestEntityId
+        val sdf = SimpleDateFormat("HH:mm:ss dd/MM", Locale.getDefault())
+        val nowStr = sdf.format(Date())
+
+        val currentP = _powerMeterDataFlow.value
+        if (currentP != null) {
+            val updated = currentP.copy(
+                isSelfTesting = true,
+                lastSelfTestTime = nowStr
+            )
+            _powerMeterDataFlow.value = updated
+            preferencesManager.saveCachedPowerMeterData(updated)
+        }
+
+        try {
+            var ok = false
+            if (!targetEid.isNullOrBlank()) {
+                ok = if (targetEid.startsWith("button.")) {
+                    pressButton(targetEid).getOrDefault(false)
+                } else {
+                    toggleSwitch(targetEid, true).getOrDefault(false)
+                }
+            } else {
+                val candidates = listOf(
+                    "button.sanmei_self_test",
+                    "button.sanmei_s1_self_test",
+                    "button.breaker_self_test",
+                    "button.aptomat_self_test",
+                    "button.loudian_self_test",
+                    "switch.sanmei_self_test",
+                    "switch.sanmei_s1_self_test",
+                    "switch.breaker_self_test"
+                )
+                for (cand in candidates) {
+                    val res = if (cand.startsWith("button.")) pressButton(cand) else toggleSwitch(cand, true)
+                    if (res.isSuccess && res.getOrDefault(false)) {
+                        ok = true
+                        break
+                    }
+                }
+            }
+
+            repoScope.launch {
+                kotlinx.coroutines.delay(2800)
+                val curr = _powerMeterDataFlow.value
+                if (curr != null) {
+                    val finished = curr.copy(isSelfTesting = false)
+                    _powerMeterDataFlow.value = finished
+                    preferencesManager.saveCachedPowerMeterData(finished)
+                }
+            }
+
+            Result.success(ok)
+        } catch (e: Exception) {
+            val curr = _powerMeterDataFlow.value
+            if (curr != null) {
+                _powerMeterDataFlow.value = curr.copy(isSelfTesting = false)
+            }
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun pressButton(entityId: String): Result<Boolean> = withContext(Dispatchers.IO) {
+        val config = _configFlow.value ?: preferencesManager.haConfigFlow.value
+        if (config == null || !config.isConnected) {
+            return@withContext Result.failure(IllegalStateException("Chưa kết nối Home Assistant"))
+        }
+        try {
+            val cleanUrl = normalizeUrl(config.serverUrl)
+            val cleanToken = config.accessToken.trim()
+            val jsonBody = JSONObject().apply {
+                put("entity_id", entityId)
+            }
+            val requestBody = jsonBody.toString().toRequestBody("application/json".toMediaType())
+            val request = Request.Builder()
+                .url("$cleanUrl/api/services/button/press")
+                .header("Authorization", "Bearer $cleanToken")
+                .post(requestBody)
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                if (response.isSuccessful) {
+                    Result.success(true)
+                } else {
+                    Result.failure(IllegalStateException("Lỗi nhấn nút: ${response.code}"))
                 }
             }
         } catch (e: Exception) {
@@ -2010,16 +2237,87 @@ class HomeAssistantRepositoryImpl(
         if (entityId.isBlank()) return
 
 
-        // 1. Switch / Valve (Đóng ngắt nguồn Aptomat)
-        if (entityId.startsWith("switch.") || entityId.startsWith("valve.")) {
-            val isExcluded = entityId.contains("child") || fnLower.contains("child") ||
-                    entityId.contains("buzzer") || fnLower.contains("buzzer") ||
-                    entityId.contains("display") || fnLower.contains("display") ||
-                    entityId.contains("alarm") || fnLower.contains("alarm") ||
-                    entityId.contains("setting") || fnLower.contains("setting") ||
-                    entityId.contains("leakage_prot") || fnLower.contains("leakage protection")
+        // 1. Switch / Valve / Button (Các công tắc và tính năng Aptomat)
+        val isSelfTest = entityId.contains("self_test") || entityId.contains("zijian") || entityId.contains("zi_jian") ||
+                entityId.contains("leakage_test") || entityId.contains("test_cb") ||
+                fnLower.contains("self-test") || fnLower.contains("tự kiểm") || fnLower.contains("test cb") || fnLower.contains("zijian")
+        if (isSelfTest) {
+            val isTesting = stateStr.equals("on", true)
+            updated = updated.copy(
+                isSelfTesting = isTesting,
+                selfTestEntityId = entityId
+            )
+            hasRelevantChange = true
+        }
 
-            if (!isExcluded) {
+        val isChildLock = entityId.contains("child") || entityId.contains("tongsuo") ||
+                fnLower.contains("child lock") || fnLower.contains("khóa trẻ em") || fnLower.contains("khóa phím")
+        if (isChildLock) {
+            updated = updated.copy(
+                isChildLockOn = stateStr.equals("on", true),
+                childLockEntityId = entityId
+            )
+            hasRelevantChange = true
+        }
+
+        val isLeakageProt = entityId.contains("leakage_prot") || entityId.contains("leakage_protection") ||
+                entityId.contains("loudianbaohu") || fnLower.contains("leakage protection") ||
+                fnLower.contains("bảo vệ dòng rò") || fnLower.contains("chống rò")
+        if (isLeakageProt) {
+            updated = updated.copy(
+                isLeakageProtOn = stateStr.equals("on", true),
+                leakageProtEntityId = entityId
+            )
+            hasRelevantChange = true
+        }
+
+        val isBuzzer = entityId.contains("buzzer") || entityId.contains("fengmingqi") ||
+                fnLower.contains("buzzer") || fnLower.contains("còi") || fnLower.contains("tiếng bíp")
+        if (isBuzzer) {
+            updated = updated.copy(
+                isBuzzerOn = stateStr.equals("on", true),
+                buzzerEntityId = entityId
+            )
+            hasRelevantChange = true
+        }
+
+        val isDisplay = entityId.contains("display") || entityId.contains("xianshi") || entityId.contains("backlight") ||
+                fnLower.contains("display") || fnLower.contains("màn hình") || fnLower.contains("đèn nền")
+        if (isDisplay) {
+            updated = updated.copy(
+                isDisplayOn = stateStr.equals("on", true),
+                displayEntityId = entityId
+            )
+            hasRelevantChange = true
+        }
+
+        val isIndicator = (entityId.contains("indicator") || fnLower.contains("indicator") ||
+                fnLower.contains("đèn báo") || fnLower.contains("chỉ thị") ||
+                entityId.endsWith(".led") || fnLower == "led") &&
+                (entityId.startsWith("switch.") || entityId.startsWith("light."))
+        if (isIndicator) {
+            updated = updated.copy(
+                isIndicatorLedOn = stateStr.equals("on", true),
+                indicatorLedEntityId = entityId
+            )
+            hasRelevantChange = true
+        }
+
+        // Tần số lưới điện (Frequency)
+        val isFrequency = deviceClass == "frequency" || entityId.contains("frequency") || fnLower.contains("frequency") ||
+                fnLower.contains("tần số") || unit.equals("hz", true)
+        if (isFrequency && stateNum != null && stateNum in 40.0..70.0) {
+            updated = updated.copy(frequencyHz = stateNum)
+            hasRelevantChange = true
+        }
+
+        // Đóng ngắt nguồn Aptomat chính (Main Breaker Switch)
+        if (entityId.startsWith("switch.") || entityId.startsWith("valve.")) {
+            val isAuxBreaker = isChildLock || isBuzzer || isDisplay || isLeakageProt || isSelfTest || isIndicator ||
+                    entityId.contains("alarm") || fnLower.contains("alarm") ||
+                    entityId.contains("setting") || fnLower.contains("setting")
+
+            if (!isAuxBreaker) {
                 val isOn = stateStr.equals("on", true) || stateStr.equals("open", true)
                 updated = updated.copy(
                     isSwitchOn = isOn,

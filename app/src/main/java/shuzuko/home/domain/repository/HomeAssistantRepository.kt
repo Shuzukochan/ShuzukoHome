@@ -27,6 +27,8 @@ interface HomeAssistantRepository {
     suspend fun fetchDailyEnergyHistory(days: Int = 7): Result<List<DailyEnergyRecord>>
     suspend fun fetchAllEntities(): Result<List<HaEntity>>
     suspend fun toggleSwitch(entityId: String, turnOn: Boolean): Result<Boolean>
+    suspend fun triggerBreakerSelfTest(entityId: String? = null): Result<Boolean>
+    suspend fun pressButton(entityId: String): Result<Boolean>
     suspend fun fetchLights(): Result<List<SmartLight>>
     suspend fun toggleLight(entityId: String, turnOn: Boolean): Result<Boolean>
     suspend fun setLightBrightness(entityId: String, brightness: Float): Result<Boolean>
