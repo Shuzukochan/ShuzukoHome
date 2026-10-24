@@ -25,4 +25,7 @@ keystore_base64.txt
 *.aab
 app/release/
 app/keystore.jks
+google_services_b64.txt
+ggjsonpath.txt
+app/google-services.json
 
