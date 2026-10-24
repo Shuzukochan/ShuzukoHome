@@ -1,5 +1,10 @@
 name: Deploy to Closed Testing
 
+# Tự động hủy job cũ khi có push mới đè lên
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches:
