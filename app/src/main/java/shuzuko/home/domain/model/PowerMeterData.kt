@@ -42,11 +42,40 @@ data class PowerMeterData(
     val indicatorLedEntityId: String? = null,  // Đèn LED chỉ thị trạng thái (switch/light)
     val isIndicatorLedOn: Boolean = true,
 
-    // --- Ngưỡng bảo vệ an toàn & Cài đặt thiết bị ---
+    // --- Ngưỡng bảo vệ an toàn & Cài đặt sự cố (Fault Settings) ---
     val leakageLimitMa: Double? = null,        // Ngưỡng dòng rò (mA) - Mặc định 30mA
+    val leakageLimitEntityId: String? = null,
     val overcurrentLimitA: Double? = null,     // Ngưỡng quá dòng (A) - Mặc định 63A
+    val overcurrentLimitEntityId: String? = null,
     val overvoltageLimitV: Double? = null,     // Ngưỡng quá áp (V) - Mặc định 275V
+    val overvoltageLimitEntityId: String? = null,
     val undervoltageLimitV: Double? = null,    // Ngưỡng thấp áp (V) - Mặc định 165V
+    val undervoltageLimitEntityId: String? = null,
     val tempLimitC: Double? = null,            // Ngưỡng nhiệt độ cảnh báo (°C) - Mặc định 70°C
-    val powerLimitW: Double? = null            // Ngưỡng công suất tối đa (W)
+    val tempLimitEntityId: String? = null,
+    val powerLimitW: Double? = null,           // Ngưỡng công suất tối đa (W)
+    val powerLimitEntityId: String? = null,
+    val recloseDelaySeconds: Double? = null,   // Thời gian trễ tự đóng lại (giây)
+    val recloseDelayEntityId: String? = null,
+    val autoRecloseTimes: Int? = null,         // Số lần tự đóng lại sau sự cố
+    val autoRecloseEntityId: String? = null,
+    val isAutoRecloseOn: Boolean? = null,      // Bật/tắt tự động đóng lại
+    val lastFaultReason: String? = null,       // Nguyên nhân ngắt sự cố gần nhất
+    val lastFaultEntityId: String? = null,
+
+    // Danh sách các thực thể cài đặt lỗi (Fault Settings) tìm thấy trên Home Assistant
+    val customFaultSettings: List<HaFaultSetting> = emptyList()
+)
+
+data class HaFaultSetting(
+    val entityId: String,
+    val name: String,
+    val domain: String,                       // "number", "select", "switch", "sensor"
+    val state: String,
+    val numValue: Double? = null,
+    val unit: String = "",
+    val min: Double = 0.0,
+    val max: Double = 100.0,
+    val step: Double = 1.0,
+    val options: List<String> = emptyList()
 )

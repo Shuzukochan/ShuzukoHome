@@ -319,11 +319,25 @@ class HomeAssistantRepositoryImpl(
         var detectedIsIndicatorLedOn: Boolean = true
 
         var detectedLeakageLimitMa: Double? = null
+        var detectedLeakageLimitEntityId: String? = null
         var detectedOvercurrentLimitA: Double? = null
+        var detectedOvercurrentLimitEntityId: String? = null
         var detectedOvervoltageLimitV: Double? = null
+        var detectedOvervoltageLimitEntityId: String? = null
         var detectedUndervoltageLimitV: Double? = null
+        var detectedUndervoltageLimitEntityId: String? = null
         var detectedTempLimitC: Double? = null
+        var detectedTempLimitEntityId: String? = null
         var detectedPowerLimitW: Double? = null
+        var detectedPowerLimitEntityId: String? = null
+        var detectedRecloseDelaySeconds: Double? = null
+        var detectedRecloseDelayEntityId: String? = null
+        var detectedAutoRecloseTimes: Int? = null
+        var detectedAutoRecloseEntityId: String? = null
+        var detectedIsAutoRecloseOn: Boolean? = null
+        var detectedLastFaultReason: String? = null
+        var detectedLastFaultEntityId: String? = null
+        val detectedCustomFaultSettings = mutableListOf<shuzuko.home.domain.model.HaFaultSetting>()
 
         for (i in 0 until jsonArray.length()) {
             val entity = jsonArray.optJSONObject(i) ?: continue
@@ -382,25 +396,89 @@ class HomeAssistantRepositoryImpl(
                 detectedIsIndicatorLedOn = stateStr.equals("on", true)
             }
 
-            // Quét các ngưỡng bảo vệ an toàn (nếu có entity tương ứng trên HA)
-            if (stateNum != null) {
-                if (entityId.contains("leakage") && (entityId.contains("threshold") || entityId.contains("limit") || fnLower.contains("ngưỡng"))) {
-                    detectedLeakageLimitMa = stateNum
+            // Quét các thực thể cài đặt lỗi và ngưỡng bảo vệ (Fault Settings: number / select / switch / sensor)
+            val isFaultSettingEntity = (entityId.contains("fault") || fnLower.contains("fault") ||
+                    entityId.contains("setting") || fnLower.contains("setting") ||
+                    entityId.contains("threshold") || fnLower.contains("threshold") ||
+                    entityId.contains("limit") || fnLower.contains("limit") ||
+                    entityId.contains("ngưỡng") || fnLower.contains("ngưỡng") ||
+                    entityId.contains("protect") || fnLower.contains("bảo vệ") ||
+                    entityId.contains("trip") || fnLower.contains("trip") ||
+                    entityId.contains("reclose") || fnLower.contains("đóng lại") ||
+                    entityId.contains("loudian") || entityId.contains("baohu")) &&
+                    !isChildLock && !isBuzzer && !isDisplay && !isIndicator && !isSelfTest
+
+            if (isFaultSettingEntity) {
+                val fullEid = entity.optString("entity_id", "")
+                val domain = fullEid.substringBefore(".")
+
+                if (domain == "number" || domain == "select" || domain == "switch" || domain == "sensor") {
+                    val opts = mutableListOf<String>()
+                    val optArr = attrs.optJSONArray("options")
+                    if (optArr != null) {
+                        for (o in 0 until optArr.length()) {
+                            opts.add(optArr.optString(o))
+                        }
+                    }
+                    if (detectedCustomFaultSettings.none { it.entityId == fullEid }) {
+                        detectedCustomFaultSettings.add(
+                            shuzuko.home.domain.model.HaFaultSetting(
+                                entityId = fullEid,
+                                name = if (friendlyName.isNotBlank()) friendlyName else fullEid,
+                                domain = domain,
+                                state = stateStr,
+                                numValue = stateNum,
+                                unit = unit,
+                                min = attrs.optDouble("min", 0.0),
+                                max = attrs.optDouble("max", 100.0),
+                                step = attrs.optDouble("step", 1.0),
+                                options = opts
+                            )
+                        )
+                    }
                 }
-                if ((entityId.contains("overcurrent") || (entityId.contains("current") && (entityId.contains("limit") || entityId.contains("threshold")))) && stateNum in 1.0..100.0) {
-                    detectedOvercurrentLimitA = stateNum
+
+                if (stateNum != null) {
+                    if (entityId.contains("leakage") || entityId.contains("loudian") || fnLower.contains("dòng rò")) {
+                        detectedLeakageLimitMa = stateNum
+                        detectedLeakageLimitEntityId = fullEid
+                    }
+                    if ((entityId.contains("overcurrent") || (entityId.contains("current") && (entityId.contains("limit") || entityId.contains("threshold") || entityId.contains("trip") || entityId.contains("rated")))) && stateNum in 1.0..100.0) {
+                        detectedOvercurrentLimitA = stateNum
+                        detectedOvercurrentLimitEntityId = fullEid
+                    }
+                    if ((entityId.contains("overvoltage") || (entityId.contains("voltage") && (entityId.contains("high") || entityId.contains("upper") || entityId.contains("over")))) && stateNum in 200.0..300.0) {
+                        detectedOvervoltageLimitV = stateNum
+                        detectedOvervoltageLimitEntityId = fullEid
+                    }
+                    if ((entityId.contains("undervoltage") || (entityId.contains("voltage") && (entityId.contains("low") || entityId.contains("lower") || entityId.contains("under")))) && stateNum in 100.0..220.0) {
+                        detectedUndervoltageLimitV = stateNum
+                        detectedUndervoltageLimitEntityId = fullEid
+                    }
+                    if ((entityId.contains("temperature") || entityId.contains("temp") || fnLower.contains("nhiệt độ")) && (entityId.contains("limit") || entityId.contains("threshold") || entityId.contains("trip") || entityId.contains("alarm")) && stateNum in 40.0..120.0) {
+                        detectedTempLimitC = stateNum
+                        detectedTempLimitEntityId = fullEid
+                    }
+                    if ((entityId.contains("power") || fnLower.contains("công suất")) && (entityId.contains("limit") || entityId.contains("threshold") || entityId.contains("trip")) && stateNum in 500.0..50000.0) {
+                        detectedPowerLimitW = stateNum
+                        detectedPowerLimitEntityId = fullEid
+                    }
+                    if (entityId.contains("reclose") && (entityId.contains("delay") || entityId.contains("time") || entityId.contains("second"))) {
+                        detectedRecloseDelaySeconds = stateNum
+                        detectedRecloseDelayEntityId = fullEid
+                    }
+                    if (entityId.contains("reclose") && (entityId.contains("count") || entityId.contains("times") || entityId.contains("number"))) {
+                        detectedAutoRecloseTimes = stateNum.toInt()
+                        detectedAutoRecloseEntityId = fullEid
+                    }
                 }
-                if ((entityId.contains("overvoltage") || (entityId.contains("voltage") && (entityId.contains("high") || entityId.contains("upper")))) && stateNum in 200.0..300.0) {
-                    detectedOvervoltageLimitV = stateNum
+
+                if (entityId.contains("reclose") && domain == "switch") {
+                    detectedIsAutoRecloseOn = stateStr.equals("on", true)
                 }
-                if ((entityId.contains("undervoltage") || (entityId.contains("voltage") && (entityId.contains("low") || entityId.contains("lower")))) && stateNum in 100.0..220.0) {
-                    detectedUndervoltageLimitV = stateNum
-                }
-                if ((entityId.contains("temperature") && (entityId.contains("limit") || entityId.contains("threshold"))) && stateNum in 40.0..120.0) {
-                    detectedTempLimitC = stateNum
-                }
-                if ((entityId.contains("power") && (entityId.contains("limit") || entityId.contains("threshold"))) && stateNum in 500.0..50000.0) {
-                    detectedPowerLimitW = stateNum
+                if (entityId.contains("fault_record") || entityId.contains("fault_reason") || entityId.contains("last_fault") || entityId.contains("trip_reason")) {
+                    detectedLastFaultReason = stateStr
+                    detectedLastFaultEntityId = fullEid
                 }
             }
 
@@ -738,11 +816,25 @@ class HomeAssistantRepositoryImpl(
             indicatorLedEntityId = detectedIndicatorLedEntityId,
             isIndicatorLedOn = detectedIsIndicatorLedOn,
             leakageLimitMa = detectedLeakageLimitMa,
+            leakageLimitEntityId = detectedLeakageLimitEntityId,
             overcurrentLimitA = detectedOvercurrentLimitA,
+            overcurrentLimitEntityId = detectedOvercurrentLimitEntityId,
             overvoltageLimitV = detectedOvervoltageLimitV,
+            overvoltageLimitEntityId = detectedOvervoltageLimitEntityId,
             undervoltageLimitV = detectedUndervoltageLimitV,
+            undervoltageLimitEntityId = detectedUndervoltageLimitEntityId,
             tempLimitC = detectedTempLimitC,
-            powerLimitW = detectedPowerLimitW
+            tempLimitEntityId = detectedTempLimitEntityId,
+            powerLimitW = detectedPowerLimitW,
+            powerLimitEntityId = detectedPowerLimitEntityId,
+            recloseDelaySeconds = detectedRecloseDelaySeconds,
+            recloseDelayEntityId = detectedRecloseDelayEntityId,
+            autoRecloseTimes = detectedAutoRecloseTimes,
+            autoRecloseEntityId = detectedAutoRecloseEntityId,
+            isAutoRecloseOn = detectedIsAutoRecloseOn,
+            lastFaultReason = detectedLastFaultReason,
+            lastFaultEntityId = detectedLastFaultEntityId,
+            customFaultSettings = detectedCustomFaultSettings
         )
     }
 
@@ -897,6 +989,106 @@ class HomeAssistantRepositoryImpl(
                     Result.success(true)
                 } else {
                     Result.failure(IllegalStateException("Lỗi nhấn nút: ${response.code}"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun setNumberValue(entityId: String, value: Double): Result<Boolean> = withContext(Dispatchers.IO) {
+        val config = _configFlow.value ?: preferencesManager.haConfigFlow.value
+        if (config == null || !config.isConnected) {
+            return@withContext Result.failure(IllegalStateException("Chưa kết nối Home Assistant"))
+        }
+
+        // Optimistic update
+        val curr = _powerMeterDataFlow.value
+        if (curr != null) {
+            val updated = when (entityId) {
+                curr.leakageLimitEntityId -> curr.copy(leakageLimitMa = value)
+                curr.overcurrentLimitEntityId -> curr.copy(overcurrentLimitA = value)
+                curr.overvoltageLimitEntityId -> curr.copy(overvoltageLimitV = value)
+                curr.undervoltageLimitEntityId -> curr.copy(undervoltageLimitV = value)
+                curr.tempLimitEntityId -> curr.copy(tempLimitC = value)
+                curr.powerLimitEntityId -> curr.copy(powerLimitW = value)
+                curr.recloseDelayEntityId -> curr.copy(recloseDelaySeconds = value)
+                curr.autoRecloseEntityId -> curr.copy(autoRecloseTimes = value.toInt())
+                else -> {
+                    val updatedList = curr.customFaultSettings.map {
+                        if (it.entityId == entityId) it.copy(numValue = value, state = String.format(Locale.US, "%.1f", value)) else it
+                    }
+                    curr.copy(customFaultSettings = updatedList)
+                }
+            }
+            _powerMeterDataFlow.value = updated
+            preferencesManager.saveCachedPowerMeterData(updated)
+        }
+
+        try {
+            val cleanUrl = normalizeUrl(config.serverUrl)
+            val cleanToken = config.accessToken.trim()
+            val domain = if (entityId.startsWith("input_number.")) "input_number" else "number"
+            val jsonBody = JSONObject().apply {
+                put("entity_id", entityId)
+                put("value", value)
+            }
+            val requestBody = jsonBody.toString().toRequestBody("application/json".toMediaType())
+            val request = Request.Builder()
+                .url("$cleanUrl/api/services/$domain/set_value")
+                .header("Authorization", "Bearer $cleanToken")
+                .post(requestBody)
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                if (response.isSuccessful) {
+                    Result.success(true)
+                } else {
+                    Result.failure(IllegalStateException("Lỗi đặt thông số: ${response.code}"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun selectOption(entityId: String, option: String): Result<Boolean> = withContext(Dispatchers.IO) {
+        val config = _configFlow.value ?: preferencesManager.haConfigFlow.value
+        if (config == null || !config.isConnected) {
+            return@withContext Result.failure(IllegalStateException("Chưa kết nối Home Assistant"))
+        }
+
+        // Optimistic update
+        val curr = _powerMeterDataFlow.value
+        if (curr != null) {
+            val updatedList = curr.customFaultSettings.map {
+                if (it.entityId == entityId) it.copy(state = option) else it
+            }
+            val updated = curr.copy(customFaultSettings = updatedList)
+            _powerMeterDataFlow.value = updated
+            preferencesManager.saveCachedPowerMeterData(updated)
+        }
+
+        try {
+            val cleanUrl = normalizeUrl(config.serverUrl)
+            val cleanToken = config.accessToken.trim()
+            val domain = if (entityId.startsWith("input_select.")) "input_select" else "select"
+            val jsonBody = JSONObject().apply {
+                put("entity_id", entityId)
+                put("option", option)
+            }
+            val requestBody = jsonBody.toString().toRequestBody("application/json".toMediaType())
+            val request = Request.Builder()
+                .url("$cleanUrl/api/services/$domain/select_option")
+                .header("Authorization", "Bearer $cleanToken")
+                .post(requestBody)
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                if (response.isSuccessful) {
+                    Result.success(true)
+                } else {
+                    Result.failure(IllegalStateException("Lỗi chọn chế độ: ${response.code}"))
                 }
             }
         } catch (e: Exception) {

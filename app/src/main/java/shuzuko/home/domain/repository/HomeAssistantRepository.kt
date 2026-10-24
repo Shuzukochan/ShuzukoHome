@@ -29,6 +29,8 @@ interface HomeAssistantRepository {
     suspend fun toggleSwitch(entityId: String, turnOn: Boolean): Result<Boolean>
     suspend fun triggerBreakerSelfTest(entityId: String? = null): Result<Boolean>
     suspend fun pressButton(entityId: String): Result<Boolean>
+    suspend fun setNumberValue(entityId: String, value: Double): Result<Boolean>
+    suspend fun selectOption(entityId: String, option: String): Result<Boolean>
     suspend fun fetchLights(): Result<List<SmartLight>>
     suspend fun toggleLight(entityId: String, turnOn: Boolean): Result<Boolean>
     suspend fun setLightBrightness(entityId: String, brightness: Float): Result<Boolean>

@@ -197,11 +197,24 @@ class PreferencesManager(context: Context) {
                 isIndicatorLedOn = json.optBoolean("isIndicatorLedOn", true),
                 frequencyHz = if (json.has("frequencyHz")) json.optDouble("frequencyHz") else null,
                 leakageLimitMa = if (json.has("leakageLimitMa")) json.optDouble("leakageLimitMa") else null,
+                leakageLimitEntityId = json.optString("leakageLimitEntityId").takeIf { it.isNotBlank() },
                 overcurrentLimitA = if (json.has("overcurrentLimitA")) json.optDouble("overcurrentLimitA") else null,
+                overcurrentLimitEntityId = json.optString("overcurrentLimitEntityId").takeIf { it.isNotBlank() },
                 overvoltageLimitV = if (json.has("overvoltageLimitV")) json.optDouble("overvoltageLimitV") else null,
+                overvoltageLimitEntityId = json.optString("overvoltageLimitEntityId").takeIf { it.isNotBlank() },
                 undervoltageLimitV = if (json.has("undervoltageLimitV")) json.optDouble("undervoltageLimitV") else null,
+                undervoltageLimitEntityId = json.optString("undervoltageLimitEntityId").takeIf { it.isNotBlank() },
                 tempLimitC = if (json.has("tempLimitC")) json.optDouble("tempLimitC") else null,
-                powerLimitW = if (json.has("powerLimitW")) json.optDouble("powerLimitW") else null
+                tempLimitEntityId = json.optString("tempLimitEntityId").takeIf { it.isNotBlank() },
+                powerLimitW = if (json.has("powerLimitW")) json.optDouble("powerLimitW") else null,
+                powerLimitEntityId = json.optString("powerLimitEntityId").takeIf { it.isNotBlank() },
+                recloseDelaySeconds = if (json.has("recloseDelaySeconds")) json.optDouble("recloseDelaySeconds") else null,
+                recloseDelayEntityId = json.optString("recloseDelayEntityId").takeIf { it.isNotBlank() },
+                autoRecloseTimes = if (json.has("autoRecloseTimes")) json.optInt("autoRecloseTimes") else null,
+                autoRecloseEntityId = json.optString("autoRecloseEntityId").takeIf { it.isNotBlank() },
+                isAutoRecloseOn = if (json.has("isAutoRecloseOn")) json.optBoolean("isAutoRecloseOn") else null,
+                lastFaultReason = json.optString("lastFaultReason").takeIf { it.isNotBlank() },
+                lastFaultEntityId = json.optString("lastFaultEntityId").takeIf { it.isNotBlank() }
             )
         } catch (_: Exception) {
             null
@@ -245,11 +258,24 @@ class PreferencesManager(context: Context) {
                 data.indicatorLedEntityId?.let { put("indicatorLedEntityId", it) }
                 put("isIndicatorLedOn", data.isIndicatorLedOn)
                 data.leakageLimitMa?.let { put("leakageLimitMa", it) }
+                data.leakageLimitEntityId?.let { put("leakageLimitEntityId", it) }
                 data.overcurrentLimitA?.let { put("overcurrentLimitA", it) }
+                data.overcurrentLimitEntityId?.let { put("overcurrentLimitEntityId", it) }
                 data.overvoltageLimitV?.let { put("overvoltageLimitV", it) }
+                data.overvoltageLimitEntityId?.let { put("overvoltageLimitEntityId", it) }
                 data.undervoltageLimitV?.let { put("undervoltageLimitV", it) }
+                data.undervoltageLimitEntityId?.let { put("undervoltageLimitEntityId", it) }
                 data.tempLimitC?.let { put("tempLimitC", it) }
+                data.tempLimitEntityId?.let { put("tempLimitEntityId", it) }
                 data.powerLimitW?.let { put("powerLimitW", it) }
+                data.powerLimitEntityId?.let { put("powerLimitEntityId", it) }
+                data.recloseDelaySeconds?.let { put("recloseDelaySeconds", it) }
+                data.recloseDelayEntityId?.let { put("recloseDelayEntityId", it) }
+                data.autoRecloseTimes?.let { put("autoRecloseTimes", it) }
+                data.autoRecloseEntityId?.let { put("autoRecloseEntityId", it) }
+                data.isAutoRecloseOn?.let { put("isAutoRecloseOn", it) }
+                data.lastFaultReason?.let { put("lastFaultReason", it) }
+                data.lastFaultEntityId?.let { put("lastFaultEntityId", it) }
             }
             prefs.edit().putString("cached_power_meter_data", json.toString()).apply()
         } catch (_: Exception) {}
