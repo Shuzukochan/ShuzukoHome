@@ -31,6 +31,7 @@ import shuzuko.home.domain.model.PowerMeterData
 import shuzuko.home.domain.model.RouterData
 import shuzuko.home.domain.model.SmartLight
 import shuzuko.home.domain.repository.HomeAssistantRepository
+import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -1393,11 +1394,11 @@ class HomeAssistantRepositoryImpl(
         val cleanUrl = normalizeUrl(config.serverUrl)
         val cleanToken = config.accessToken.trim()
 
-        var targetEntityId = _powerMeterDataFlow.value?.todayEnergyEntityId ?: lastDetectedTodayEntityId
-        var isDailyUtilitySensor = !targetEntityId.isNullOrBlank() && (targetEntityId.contains("dien_hom_nay") || targetEntityId.contains("hom_nay"))
+        var targetEntityId: String? = null
+        var isDailyUtilitySensor = false
         var liveTodaySensorVal: Double? = null
 
-        // Tự động quét trực tiếp /api/states để tìm chính xác entity "Dien Hom Nay"
+        // Tự động quét trực tiếp /api/states với cơ chế chấm điểm ưu tiên cao nhất cho "Dien Hom Nay"
         try {
             val statesReq = Request.Builder()
                 .url("$cleanUrl/api/states")
@@ -1408,65 +1409,75 @@ class HomeAssistantRepositoryImpl(
                 if (stResp.isSuccessful) {
                     val stBody = stResp.body?.string().orEmpty()
                     val allStates = JSONArray(stBody)
-                    var exactEid: String? = null
-                    var fallbackUtilityEid: String? = null
-                    var cumulativeEid: String? = null
+                    var bestScore = -1
+                    var bestEid: String? = null
+                    var bestIsUtility = false
+                    var bestVal: Double? = null
 
                     for (i in 0 until allStates.length()) {
                         val obj = allStates.optJSONObject(i) ?: continue
                         val eid = obj.optString("entity_id", "")
                         val eidLower = eid.lowercase()
+                        if (!eidLower.startsWith("sensor.")) continue
+
                         val stateStr = obj.optString("state", "")
                         val stateVal = stateStr.toDoubleOrNull()
                         val attrs = obj.optJSONObject("attributes") ?: JSONObject()
                         val fnLower = attrs.optString("friendly_name", "").lowercase()
 
-                        if (!eidLower.startsWith("sensor.")) continue
+                        var score = 0
+                        var isUtility = false
 
-                        val isExact = eidLower == "sensor.dien_hom_nay" ||
-                                eidLower.contains("dien_hom_nay") ||
-                                fnLower == "dien hom nay" ||
-                                fnLower == "điện hôm nay" ||
-                                fnLower.contains("dien hom nay") ||
-                                fnLower.contains("điện hôm nay")
-
-                        if (isExact) {
-                            exactEid = eid
-                            if (stateVal != null && stateVal >= 0) {
-                                liveTodaySensorVal = stateVal
-                            }
-                            break
+                        if (eidLower == "sensor.dien_hom_nay" || fnLower == "dien hom nay" || fnLower == "điện hôm nay") {
+                            score = 100
+                            isUtility = true
+                        } else if (eidLower.contains("dien_hom_nay") || fnLower.contains("dien hom nay") || fnLower.contains("điện hôm nay")) {
+                            score = 90
+                            isUtility = true
+                        } else if ((fnLower.contains("điện") || fnLower.contains("dien") || fnLower.contains("energy")) &&
+                            (fnLower.contains("hôm nay") || fnLower.contains("hom nay") || fnLower.contains("today") || fnLower.contains("daily")) &&
+                            !fnLower.contains("tháng") && !fnLower.contains("thang") && !fnLower.contains("month")) {
+                            score = 80
+                            isUtility = true
+                        } else if ((eidLower.contains("hom_nay") || fnLower.contains("hôm nay") || fnLower.contains("hom nay")) &&
+                            !eidLower.contains("thang") && !fnLower.contains("tháng")) {
+                            score = 75
+                            isUtility = true
+                        } else if ((eidLower.contains("daily_energy") || eidLower.contains("today_energy")) &&
+                            !eidLower.contains("month") && !fnLower.contains("month")) {
+                            score = 70
+                            isUtility = true
+                        } else if (eidLower.contains("power_consumption_power_consumption") || eidLower.contains("total_energy") || (eidLower.contains("power_consumption") && !eidLower.contains("electrical_power"))) {
+                            score = 40
+                            isUtility = false
                         }
 
-                        if (fallbackUtilityEid == null && (eidLower.contains("hom_nay") || fnLower.contains("hôm nay") || fnLower.contains("hom nay") || eidLower.contains("daily_energy")) && !eidLower.contains("thang") && !fnLower.contains("tháng")) {
-                            fallbackUtilityEid = eid
-                            if (stateVal != null && stateVal >= 0 && liveTodaySensorVal == null) {
-                                liveTodaySensorVal = stateVal
-                            }
-                        }
-
-                        if (cumulativeEid == null && (eidLower.contains("power_consumption_power_consumption") || eidLower.contains("total_energy") || (eidLower.contains("power_consumption") && !eidLower.contains("electrical_power")))) {
-                            cumulativeEid = eid
+                        if (score > bestScore) {
+                            bestScore = score
+                            bestEid = eid
+                            bestIsUtility = isUtility
+                            bestVal = if (stateVal != null && stateVal >= 0) stateVal else null
                         }
                     }
 
-                    if (exactEid != null) {
-                        targetEntityId = exactEid
-                        isDailyUtilitySensor = true
-                        lastDetectedTodayEntityId = exactEid
-                    } else if (targetEntityId.isNullOrBlank() && fallbackUtilityEid != null) {
-                        targetEntityId = fallbackUtilityEid
-                        isDailyUtilitySensor = true
-                        lastDetectedTodayEntityId = fallbackUtilityEid
-                    } else if (targetEntityId.isNullOrBlank() && cumulativeEid != null) {
-                        targetEntityId = cumulativeEid
-                        isDailyUtilitySensor = false
-                        lastDetectedEnergyEntityId = cumulativeEid
+                    if (bestEid != null) {
+                        targetEntityId = bestEid
+                        isDailyUtilitySensor = bestIsUtility
+                        liveTodaySensorVal = bestVal
+                        if (isDailyUtilitySensor) {
+                            lastDetectedTodayEntityId = bestEid
+                        } else {
+                            lastDetectedEnergyEntityId = bestEid
+                        }
                     }
                 }
             }
         } catch (_: Exception) {}
 
+        if (targetEntityId.isNullOrBlank()) {
+            targetEntityId = _powerMeterDataFlow.value?.todayEnergyEntityId ?: lastDetectedTodayEntityId
+            isDailyUtilitySensor = !targetEntityId.isNullOrBlank()
+        }
         if (targetEntityId.isNullOrBlank()) {
             targetEntityId = _powerMeterDataFlow.value?.energyEntityId ?: lastDetectedEnergyEntityId
             isDailyUtilitySensor = false
@@ -1477,15 +1488,30 @@ class HomeAssistantRepositoryImpl(
 
         try {
             val queryDays = maxOf(14, days)
-            val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
-            cal.add(Calendar.DAY_OF_YEAR, -queryDays)
+            val calStart = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                add(Calendar.DAY_OF_YEAR, -queryDays)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val calEnd = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                add(Calendar.DAY_OF_YEAR, 1)
+                set(Calendar.HOUR_OF_DAY, 23)
+                set(Calendar.MINUTE, 59)
+                set(Calendar.SECOND, 59)
+            }
+
             val isoFormatter = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
                 timeZone = TimeZone.getTimeZone("UTC")
             }
-            val isoStart = isoFormatter.format(cal.time)
+            val isoStart = isoFormatter.format(calStart.time)
+            val isoEnd = isoFormatter.format(calEnd.time)
+            val encodedEnd = URLEncoder.encode(isoEnd, "UTF-8")
 
+            val historyUrl = "$cleanUrl/api/history/period/$isoStart?filter_entity_id=$targetEntityId&end_time=$encodedEnd&no_attributes=true"
             val request = Request.Builder()
-                .url("$cleanUrl/api/history/period/$isoStart?filter_entity_id=$targetEntityId&no_attributes")
+                .url(historyUrl)
                 .header("Authorization", "Bearer $cleanToken")
                 .header("Content-Type", "application/json")
                 .get()
@@ -1499,21 +1525,6 @@ class HomeAssistantRepositoryImpl(
                 }
                 val body = response.body?.string().orEmpty()
                 val outerArray = JSONArray(body)
-                if (outerArray.length() == 0) {
-                    val fallback = if (_dailyEnergyHistoryFlow.value.isEmpty()) generateFallbackDailyRecords(queryDays) else _dailyEnergyHistoryFlow.value
-                    _dailyEnergyHistoryFlow.value = fallback
-                    return@withContext Result.success(fallback)
-                }
-                val statesArray = outerArray.optJSONArray(0)
-                if (statesArray == null || statesArray.length() == 0) {
-                    val fallback = if (_dailyEnergyHistoryFlow.value.isEmpty()) generateFallbackDailyRecords(queryDays) else _dailyEnergyHistoryFlow.value
-                    _dailyEnergyHistoryFlow.value = fallback
-                    return@withContext Result.success(fallback)
-                }
-
-                val isoParser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
-                    timeZone = TimeZone.getTimeZone("UTC")
-                }
                 val zoneId = try {
                     java.time.ZoneId.systemDefault()
                 } catch (_: Exception) {
@@ -1522,32 +1533,95 @@ class HomeAssistantRepositoryImpl(
 
                 val entries = mutableListOf<Pair<java.time.LocalDate, Double>>()
 
-                for (i in 0 until statesArray.length()) {
-                    val stateObj = statesArray.optJSONObject(i) ?: continue
-                    val stateNum = stateObj.optString("state", "").toDoubleOrNull() ?: continue
-                    if (stateNum < 0.0) continue
-                    val rawDateStr = stateObj.optString("last_changed").takeIf { it.isNotBlank() }
-                        ?: stateObj.optString("last_updated").takeIf { it.isNotBlank() }
-                        ?: continue
+                for (a in 0 until outerArray.length()) {
+                    val arr = outerArray.optJSONArray(a) ?: continue
+                    for (i in 0 until arr.length()) {
+                        val stateObj = arr.optJSONObject(i) ?: continue
+                        val stateStr = stateObj.optString("state").takeIf { it.isNotBlank() }
+                            ?: stateObj.optString("s")
+                        val stateNum = stateStr.toDoubleOrNull() ?: continue
+                        if (stateNum < 0.0) continue
 
-                    val localDate = try {
-                        java.time.OffsetDateTime.parse(rawDateStr).atZoneSameInstant(zoneId).toLocalDate()
-                    } catch (_: Exception) {
-                        try {
-                            val cleanDateStr = if (rawDateStr.length >= 19) rawDateStr.substring(0, 19) else rawDateStr
-                            val parsedDate = isoParser.parse(cleanDateStr)
-                            if (parsedDate != null) {
-                                val c = Calendar.getInstance().apply { time = parsedDate }
-                                java.time.LocalDate.of(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
-                            } else null
-                        } catch (_: Exception) {
-                            null
+                        val rawDateStr = stateObj.optString("last_changed").takeIf { it.isNotBlank() }
+                            ?: stateObj.optString("last_updated").takeIf { it.isNotBlank() }
+                            ?: stateObj.optString("lu").takeIf { it.isNotBlank() }
+                            ?: stateObj.optString("lc").takeIf { it.isNotBlank() }
+                            ?: continue
+
+                        val localDate = parseHaDateToLocalDate(rawDateStr, zoneId)
+                        if (localDate != null) {
+                            entries.add(localDate to stateNum)
                         }
                     }
+                }
 
-                    if (localDate != null) {
-                        entries.add(localDate to stateNum)
-                    }
+                // Nếu truy vấn có end_time encoded chưa ra bản ghi, thử query với end_time dạng raw hoặc query phụ
+                if (entries.isEmpty()) {
+                    try {
+                        val rawEndReq = Request.Builder()
+                            .url("$cleanUrl/api/history/period/$isoStart?filter_entity_id=$targetEntityId&end_time=$isoEnd&no_attributes=true")
+                            .header("Authorization", "Bearer $cleanToken")
+                            .get()
+                            .build()
+                        client.newCall(rawEndReq).execute().use { fbResp ->
+                            if (fbResp.isSuccessful) {
+                                val fbBody = fbResp.body?.string().orEmpty()
+                                val fbArr = JSONArray(fbBody)
+                                for (a in 0 until fbArr.length()) {
+                                    val arr = fbArr.optJSONArray(a) ?: continue
+                                    for (i in 0 until arr.length()) {
+                                        val stateObj = arr.optJSONObject(i) ?: continue
+                                        val stateStr = stateObj.optString("state").takeIf { it.isNotBlank() } ?: stateObj.optString("s")
+                                        val stateNum = stateStr.toDoubleOrNull() ?: continue
+                                        if (stateNum < 0.0) continue
+                                        val rawDateStr = stateObj.optString("last_changed").takeIf { it.isNotBlank() }
+                                            ?: stateObj.optString("last_updated").takeIf { it.isNotBlank() }
+                                            ?: stateObj.optString("lu").takeIf { it.isNotBlank() }
+                                            ?: stateObj.optString("lc").takeIf { it.isNotBlank() }
+                                            ?: continue
+                                        val localDate = parseHaDateToLocalDate(rawDateStr, zoneId)
+                                        if (localDate != null) {
+                                            entries.add(localDate to stateNum)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } catch (_: Exception) {}
+                }
+
+                if (entries.isEmpty()) {
+                    try {
+                        val fallbackReq = Request.Builder()
+                            .url("$cleanUrl/api/history/period/$isoStart?filter_entity_id=$targetEntityId&no_attributes=true")
+                            .header("Authorization", "Bearer $cleanToken")
+                            .get()
+                            .build()
+                        client.newCall(fallbackReq).execute().use { fbResp ->
+                            if (fbResp.isSuccessful) {
+                                val fbBody = fbResp.body?.string().orEmpty()
+                                val fbArr = JSONArray(fbBody)
+                                for (a in 0 until fbArr.length()) {
+                                    val arr = fbArr.optJSONArray(a) ?: continue
+                                    for (i in 0 until arr.length()) {
+                                        val stateObj = arr.optJSONObject(i) ?: continue
+                                        val stateStr = stateObj.optString("state").takeIf { it.isNotBlank() } ?: stateObj.optString("s")
+                                        val stateNum = stateStr.toDoubleOrNull() ?: continue
+                                        if (stateNum < 0.0) continue
+                                        val rawDateStr = stateObj.optString("last_changed").takeIf { it.isNotBlank() }
+                                            ?: stateObj.optString("last_updated").takeIf { it.isNotBlank() }
+                                            ?: stateObj.optString("lu").takeIf { it.isNotBlank() }
+                                            ?: stateObj.optString("lc").takeIf { it.isNotBlank() }
+                                            ?: continue
+                                        val localDate = parseHaDateToLocalDate(rawDateStr, zoneId)
+                                        if (localDate != null) {
+                                            entries.add(localDate to stateNum)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } catch (_: Exception) {}
                 }
 
                 val todayLocalDate = java.time.LocalDate.now(zoneId)
@@ -1577,7 +1651,7 @@ class HomeAssistantRepositoryImpl(
                         val dayEntries = entriesByDay[tDate]
                         val maxValInDay = dayEntries?.maxOfOrNull { it.second } ?: 0.0
                         val kwhUsed = if (tDate == todayLocalDate) {
-                            if (liveTodayKwh > 0.0) liveTodayKwh else maxValInDay
+                            if (liveTodayKwh > 0.0) maxOf(liveTodayKwh, maxValInDay) else maxValInDay
                         } else {
                             maxValInDay
                         }
@@ -1714,6 +1788,36 @@ class HomeAssistantRepositoryImpl(
             val fallback = if (_dailyEnergyHistoryFlow.value.isEmpty()) generateFallbackDailyRecords(days) else _dailyEnergyHistoryFlow.value
             _dailyEnergyHistoryFlow.value = fallback
             Result.success(fallback)
+        }
+    }
+
+    private fun parseHaDateToLocalDate(raw: String, zoneId: java.time.ZoneId): java.time.LocalDate? {
+        if (raw.isBlank()) return null
+        val epochSec = raw.toDoubleOrNull()
+        if (epochSec != null && epochSec > 1_000_000_000.0) {
+            return try {
+                java.time.Instant.ofEpochMilli((epochSec * 1000).toLong()).atZone(zoneId).toLocalDate()
+            } catch (_: Exception) { null }
+        }
+        return try {
+            java.time.OffsetDateTime.parse(raw).atZoneSameInstant(zoneId).toLocalDate()
+        } catch (_: Exception) {
+            try {
+                java.time.Instant.parse(raw).atZone(zoneId).toLocalDate()
+            } catch (_: Exception) {
+                try {
+                    val clean = raw.replace(" ", "T").take(19)
+                    val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
+                        timeZone = TimeZone.getTimeZone("UTC")
+                    }
+                    val d = sdf.parse(clean)
+                    if (d != null) {
+                        d.toInstant().atZone(zoneId).toLocalDate()
+                    } else null
+                } catch (_: Exception) {
+                    null
+                }
+            }
         }
     }
 
