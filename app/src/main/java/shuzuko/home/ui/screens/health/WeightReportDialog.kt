@@ -161,7 +161,7 @@ fun WeightReportDialog(
                             color = Color.White
                         )
                         Text(
-                            text = scaleData.lastMeasuredTime,
+                            text = scaleData.formattedMeasuredTime,
                             fontSize = 12.sp,
                             color = Color(0xFF8F9CAE)
                         )

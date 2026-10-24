@@ -292,18 +292,36 @@ class PreferencesManager(context: Context) {
             if (trendArr != null) {
                 for (i in 0 until trendArr.length()) {
                     val obj = trendArr.getJSONObject(i)
+                    val rawLabel = obj.getString("dateLabel")
+                    val normalizedLabel = if (rawLabel.contains("/")) {
+                        val parts = rawLabel.split("/")
+                        if (parts.size == 2 && (parts[1].toIntOrNull() ?: 0) > 12) {
+                            "${parts[1]}/${parts[0]}"
+                        } else rawLabel
+                    } else rawLabel
+
                     records.add(
                         ScaleWeightRecord(
-                            dateLabel = obj.getString("dateLabel"),
+                            dateLabel = normalizedLabel,
                             weightKg = obj.getDouble("weightKg"),
                             timestamp = obj.optLong("timestamp", 0L)
                         )
                     )
                 }
             }
+            val rawTime = json.optString("lastMeasuredTime", "16/10/2026 00:49")
+            val normalizedTime = if (rawTime.contains("/")) {
+                val tParts = rawTime.trim().split(" ")
+                val dParts = tParts[0].split("/")
+                if (dParts.size == 3 && (dParts[1].toIntOrNull() ?: 0) > 12) {
+                    val timeSuffix = if (tParts.size > 1) " " + tParts.drop(1).joinToString(" ") else ""
+                    "${dParts[1]}/${dParts[0]}/${dParts[2]}$timeSuffix"
+                } else rawTime
+            } else rawTime
+
             MijiaScaleData(
                 weightKg = json.optDouble("weightKg", 52.1),
-                lastMeasuredTime = json.optString("lastMeasuredTime", "10/16/2026 00:49"),
+                lastMeasuredTime = normalizedTime,
                 weightStatus = json.optString("weightStatus", "Thiếu cân"),
                 weightStatusEn = json.optString("weightStatusEn", "Under"),
                 weightChangeDiffKg = json.optDouble("weightChangeDiffKg", 0.6),

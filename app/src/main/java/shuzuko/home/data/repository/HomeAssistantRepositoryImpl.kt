@@ -923,7 +923,7 @@ class HomeAssistantRepositoryImpl(
                             }
                             val date = isoParser.parse(if (lastChanged.length >= 19) lastChanged.substring(0, 19) else lastChanged)
                             if (date != null) {
-                                timestampStr = SimpleDateFormat("MM/dd/yyyy HH:mm", Locale.getDefault()).format(date)
+                                timestampStr = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(date)
                             }
                         } catch (_: Exception) {}
                     }

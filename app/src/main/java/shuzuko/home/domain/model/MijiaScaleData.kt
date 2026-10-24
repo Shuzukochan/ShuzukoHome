@@ -8,7 +8,7 @@ data class ScaleWeightRecord(
 
 data class MijiaScaleData(
     val weightKg: Double = 52.1,
-    val lastMeasuredTime: String = "10/16/2026 00:49",
+    val lastMeasuredTime: String = "16/10/2026 00:49",
     val weightStatus: String = "Thiếu cân",
     val weightStatusEn: String = "Under",
     val weightChangeDiffKg: Double = 0.6,
@@ -41,12 +41,35 @@ data class MijiaScaleData(
     val muscleControlKg: Double = 4.5,
     val isConnected: Boolean = true,
     val trendHistory: List<ScaleWeightRecord> = listOf(
-        ScaleWeightRecord("08/17", 52.8),
-        ScaleWeightRecord("09/21", 50.8),
-        ScaleWeightRecord("09/22", 51.2),
-        ScaleWeightRecord("09/23", 52.6),
-        ScaleWeightRecord("09/28", 51.8),
-        ScaleWeightRecord("10/12", 51.5),
-        ScaleWeightRecord("10/16", 52.1)
+        ScaleWeightRecord("17/08", 52.8),
+        ScaleWeightRecord("21/09", 50.8),
+        ScaleWeightRecord("22/09", 51.2),
+        ScaleWeightRecord("23/09", 52.6),
+        ScaleWeightRecord("28/09", 51.8),
+        ScaleWeightRecord("12/10", 51.5),
+        ScaleWeightRecord("16/10", 52.1)
     )
-)
+) {
+    val formattedMeasuredTime: String
+        get() = formatScaleDateDdMmYyyy(lastMeasuredTime)
+}
+
+fun formatScaleDateDdMmYyyy(raw: String): String {
+    if (raw.isBlank()) return raw
+    val parts = raw.trim().split(" ")
+    val datePart = parts[0]
+    val timePart = if (parts.size > 1) " " + parts.drop(1).joinToString(" ") else ""
+    val slashParts = datePart.split("/")
+    if (slashParts.size == 3) {
+        val p1 = slashParts[0].toIntOrNull()
+        val p2 = slashParts[1].toIntOrNull()
+        val p3 = slashParts[2].toIntOrNull()
+        if (p1 != null && p2 != null && p3 != null) {
+            if (p2 > 12) {
+                // p1 is month, p2 is day (e.g. 10/16/2026) -> convert to 16/10/2026
+                return "${p2.toString().padStart(2, '0')}/${p1.toString().padStart(2, '0')}/$p3$timePart"
+            }
+        }
+    }
+    return raw
+}
