@@ -1,6 +1,6 @@
 package shuzuko.home.ui.screens.home
 
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,20 +20,24 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DateRange
-import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Timeline
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -41,19 +45,16 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,29 +68,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import shuzuko.home.ShuzukoApplication
 import shuzuko.home.domain.model.DailyEnergyRecord
 import shuzuko.home.domain.model.PowerMeterData
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Devices
-import androidx.compose.material.icons.rounded.Kitchen
-import androidx.compose.material.icons.rounded.MonitorWeight
-import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material3.TextButton
 import shuzuko.home.ui.theme.CyanAccent
 import shuzuko.home.ui.theme.CyanNeon
 import shuzuko.home.ui.theme.ElectricBlue
 import shuzuko.home.ui.theme.EnergyAmber
 import shuzuko.home.ui.theme.ErrorRed
 import shuzuko.home.ui.theme.SuccessGreen
-import shuzuko.home.domain.model.SmartLight
 
 @Composable
 fun HomeScreen(
@@ -105,9 +93,6 @@ fun HomeScreen(
     val haConfig by haRepo.configFlow.collectAsState()
     val powerData by haRepo.powerMeterDataFlow.collectAsState()
     val dailyHistory by haRepo.dailyEnergyHistoryFlow.collectAsState()
-    val scaleData by haRepo.scaleDataFlow.collectAsState()
-    val airFryer by haRepo.airFryerDataFlow.collectAsState()
-    val router by haRepo.routerDataFlow.collectAsState()
 
     var lastKnownName by remember { mutableStateOf(user?.displayName ?: "") }
     LaunchedEffect(user?.displayName) {
@@ -120,8 +105,6 @@ fun HomeScreen(
     var showBreakerOffDialog by remember { mutableStateOf(false) }
     var isTogglingBreaker by remember { mutableStateOf(false) }
     var showEnergyChartDialog by remember { mutableStateOf(false) }
-    var selectedLightForDetail by remember { mutableStateOf<SmartLight?>(null) }
-    var isSyncingLights by remember { mutableStateOf(false) }
     var isSyncingAll by remember { mutableStateOf(false) }
     var syncErrorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -152,13 +135,11 @@ fun HomeScreen(
         }
     }
 
-    // Danh sách đèn từ Home Assistant Repository (Real-time Flow)
-    val lights by haRepo.lightsFlow.collectAsState()
-
-    // Tự động đồng bộ nguồn điện và đèn ngay khi mở màn hình (chỉ 1 lần duy nhất)
+    // Tự động đồng bộ nguồn điện ngay khi mở màn hình
     LaunchedEffect(haConfig?.isConnected) {
         if (haConfig?.isConnected == true) {
             refreshAllData()
+            haRepo.fetchDailyEnergyHistory(days = 7)
         }
     }
 
@@ -237,8 +218,7 @@ fun HomeScreen(
                 }
             }
 
-
-            // Energy & Power Meter card: Gọn gàng, đầy đủ dữ liệu từ Xiaomi MIoT
+            // --- 1. THẺ CÔNG TƠ ĐIỆN CHÍNH (APTOMAT SANMEI S1) ---
             item(span = { GridItemSpan(2) }) {
                 EnergyMeterCard(
                     powerData = powerData,
@@ -263,313 +243,17 @@ fun HomeScreen(
                 )
             }
 
-            // Quick Device & Health Glance Cards
-            item(span = { GridItemSpan(1) }) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable { onNavigateToHealth() },
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(CyanNeon.copy(alpha = 0.15f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MonitorWeight,
-                                    contentDescription = "Cân Mijia",
-                                    tint = CyanNeon,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Icon(
-                                imageVector = Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "Cân Mijia S400",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Text(
-                                text = "${scaleData?.weightKg ?: 52.1}",
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
-                            Text(
-                                text = " kg",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(bottom = 2.dp)
-                            )
-                        }
-                        Text(
-                            text = scaleData?.weightStatus ?: "Thiếu cân",
-                            fontSize = 11.sp,
-                            color = CyanNeon,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
-            }
-
-            item(span = { GridItemSpan(1) }) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable { onNavigateToDevices() },
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(ElectricBlue.copy(alpha = 0.15f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Devices,
-                                    contentDescription = "Thiết bị",
-                                    tint = ElectricBlue,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Icon(
-                                imageVector = Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "Nhà bếp & Wi-Fi",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = if (airFryer?.isCooking == true) "Đang nấu..." else "Router Online",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${router?.connectedDevicesCount ?: 12} thiết bị kết nối",
-                            fontSize = 11.sp,
-                            color = SuccessGreen,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
-            }
-
-            // Section title: Điều khiển đèn với nút bấm cố định không bị nhảy dòng
+            // --- 2. THẺ LỊCH SỬ TIÊU THỤ ĐIỆN 7 NGÀY GẦN NHẤT ---
             item(span = { GridItemSpan(2) }) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp, bottom = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Đèn Thông Minh (${lights.count { it.isOn }}/${lights.size})",
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(
-                            onClick = {
-                                scope.launch {
-                                    isSyncingLights = true
-                                    haRepo.fetchLights()
-                                    isSyncingLights = false
-                                }
-                            },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Sync,
-                                contentDescription = "Đồng bộ đèn",
-                                tint = if (isSyncingLights) CyanNeon else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-
-                        if (lights.isNotEmpty()) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = ElectricBlue.copy(alpha = 0.12f),
-                                modifier = Modifier.clickable {
-                                    scope.launch {
-                                        haRepo.turnAllLights(false)
-                                    }
-                                }
-                            ) {
-                                Text(
-                                    text = "Tắt hết",
-                                    color = ElectricBlue,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
-                            }
-
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = CyanAccent.copy(alpha = 0.15f),
-                                modifier = Modifier.clickable {
-                                    scope.launch {
-                                        haRepo.turnAllLights(true)
-                                    }
-                                }
-                            ) {
-                                Text(
-                                    text = "Bật hết",
-                                    color = CyanAccent,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
-                            }
-                        }
-                    }
-                }
+                RecentEnergyHistoryCard(
+                    dailyHistory = dailyHistory,
+                    onOpenChart = { showEnergyChartDialog = true }
+                )
             }
 
-            // Danh sách đèn (hoặc thẻ thông báo nếu chưa có đèn từ Home Assistant)
-            if (lights.isEmpty()) {
-                item(span = { GridItemSpan(2) }) {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp)),
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                        border = androidx.compose.foundation.BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
-                        )
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 24.dp, horizontal = 16.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Lightbulb,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                                modifier = Modifier.size(36.dp)
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = if (haConfig?.isConnected == true)
-                                    if (isSyncingLights) "Đang quét thiết bị từ Home Assistant..." else "Chưa phát hiện thiết bị đèn nào"
-                                else
-                                    "Chưa kết nối Home Assistant",
-                                color = MaterialTheme.colorScheme.onBackground,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = if (haConfig?.isConnected == true)
-                                    "Nhấn nút bên dưới để lấy danh sách đèn thực tế từ máy chủ"
-                                else
-                                    "Vào mục Cài đặt để kết nối với máy chủ Home Assistant",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                            )
-                            if (haConfig?.isConnected == true) {
-                                Spacer(modifier = Modifier.height(14.dp))
-                                Button(
-                                    onClick = {
-                                        scope.launch {
-                                            isSyncingLights = true
-                                            haRepo.fetchLights()
-                                            isSyncingLights = false
-                                        }
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Sync,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(15.dp),
-                                        tint = Color.White
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = if (isSyncingLights) "Đang quét..." else "Quét lại đèn ngay",
-                                        color = Color.White,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                items(lights, key = { it.id }) { light ->
-                    LightControlCard(
-                        light = light,
-                        onClick = {
-                            selectedLightForDetail = light
-                        },
-                        onToggle = { turnOn ->
-                            scope.launch {
-                                haRepo.toggleLight(light.id, turnOn)
-                            }
-                        },
-                        onBrightnessChange = { newBrightness ->
-                            scope.launch {
-                                haRepo.setLightBrightness(light.id, newBrightness)
-                            }
-                        }
-                    )
-                }
+            // --- 3. THẺ THÔNG SỐ BẢO VỆ & AN TOÀN ĐIỆN LƯỚI ---
+            item(span = { GridItemSpan(2) }) {
+                ElectricalSafetyCard(powerData = powerData)
             }
 
             // Bottom space for floating navigation bar
@@ -648,40 +332,6 @@ fun HomeScreen(
                 }
             )
         }
-
-        // Hộp thoại điều khiển đèn nâng cao & chi tiết
-        selectedLightForDetail?.let { selLight ->
-            val currentSelected = lights.find { it.id == selLight.id } ?: selLight
-            LightDetailDialog(
-                light = currentSelected,
-                onDismiss = { selectedLightForDetail = null },
-                onToggle = { turnOn ->
-                    scope.launch {
-                        haRepo.toggleLight(currentSelected.id, turnOn)
-                    }
-                },
-                onBrightnessChange = { newBrightness ->
-                    scope.launch {
-                        haRepo.setLightBrightness(currentSelected.id, newBrightness)
-                    }
-                },
-                onColorTempChange = { kelvin ->
-                    scope.launch {
-                        haRepo.setLightColorTemp(currentSelected.id, kelvin)
-                    }
-                },
-                onRgbColorChange = { r, g, b ->
-                    scope.launch {
-                        haRepo.setLightRgbColor(currentSelected.id, r, g, b)
-                    }
-                },
-                onRename = { newName ->
-                    scope.launch {
-                        haRepo.renameLight(currentSelected.id, newName)
-                    }
-                }
-            )
-        }
     }
 }
 
@@ -703,13 +353,31 @@ private fun HomeHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = if (userName.isNotBlank()) "Xin chào, $userName" else "Xin chào bạn",
-            color = textPrimary,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.ExtraBold,
-            modifier = Modifier.weight(1f)
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = if (userName.isNotBlank()) "Xin chào, $userName" else "Xin chào bạn",
+                color = textPrimary,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = 2.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(EnergyAmber)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Giám sát công tơ điện thông minh",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp
+                )
+            }
+        }
 
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -718,7 +386,7 @@ private fun HomeHeader(
             IconButton(
                 onClick = onSync,
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(42.dp)
                     .clip(CircleShape)
                     .background(surfaceColor)
                     .border(1.dp, borderColor, CircleShape)
@@ -734,7 +402,7 @@ private fun HomeHeader(
             IconButton(
                 onClick = onNavigateToSettings,
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(42.dp)
                     .clip(CircleShape)
                     .background(surfaceColor)
                     .border(1.dp, borderColor, CircleShape)
@@ -749,7 +417,6 @@ private fun HomeHeader(
         }
     }
 }
-
 
 @Composable
 private fun EnergyMeterCard(
@@ -802,13 +469,19 @@ private fun EnergyMeterCard(
                     )
                 }
                 Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = "Công tơ điện",
-                    color = textPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f)
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Công tơ điện Sanmei S1",
+                        color = textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Xiaomi MIoT Smart Breaker",
+                        color = textSecondary,
+                        fontSize = 11.sp
+                    )
+                }
 
                 if (isConnected) {
                     Surface(
@@ -841,7 +514,6 @@ private fun EnergyMeterCard(
             Spacer(modifier = Modifier.height(10.dp))
 
             if (!isConnected) {
-                // Khi chưa kết nối
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -879,7 +551,6 @@ private fun EnergyMeterCard(
                     }
                 }
             } else {
-                // Đã kết nối: Hiển thị số đo
                 val watts = powerData?.powerWatts ?: 0.0
                 val totalKwh = powerData?.totalEnergyKwh ?: (powerData?.dailyKwh ?: 0.0)
                 val todayKwh = powerData?.todayKwh ?: 0.0
@@ -1164,7 +835,6 @@ private fun EnergyMeterCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    // Điện áp
                     val volt = powerData?.voltage
                     Surface(
                         modifier = Modifier.weight(1f),
@@ -1186,7 +856,6 @@ private fun EnergyMeterCard(
                         }
                     }
 
-                    // Dòng điện tải
                     val curr = powerData?.currentAmps
                     Surface(
                         modifier = Modifier.weight(1f),
@@ -1208,7 +877,6 @@ private fun EnergyMeterCard(
                         }
                     }
 
-                    // Dòng rò (Chống giật - loudiandianliu)
                     val leakage = powerData?.leakageCurrentMa
                     val isSafeLeakage = (leakage ?: 0.0) <= 15.0
                     Surface(
@@ -1231,7 +899,6 @@ private fun EnergyMeterCard(
                         }
                     }
 
-                    // Nhiệt độ
                     val temp = powerData?.temperatureC
                     Surface(
                         modifier = Modifier.weight(1f),
@@ -1299,228 +966,215 @@ private fun EnergyMeterCard(
 }
 
 @Composable
-fun LightControlCard(
-    light: SmartLight,
-    onClick: () -> Unit,
-    onToggle: (Boolean) -> Unit,
-    onBrightnessChange: (Float) -> Unit
+private fun RecentEnergyHistoryCard(
+    dailyHistory: List<DailyEnergyRecord>,
+    onOpenChart: () -> Unit
 ) {
+    val cardColor = MaterialTheme.colorScheme.surfaceVariant
     val textPrimary = MaterialTheme.colorScheme.onBackground
     val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
-    val cardColor = MaterialTheme.colorScheme.surfaceVariant
-    val borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
-
-    val animatedBorder by animateColorAsState(
-        targetValue = if (light.isOn) ElectricBlue.copy(alpha = 0.6f) else borderColor,
-        label = "light_border"
-    )
-
-    val bulbActiveColor = remember(light.isOn, light.rgbColor, light.colorTempKelvin, light.colorMode) {
-        if (!light.isOn) textSecondary
-        else if (light.colorMode == "rgb" && light.rgbColor != null && light.rgbColor.size >= 3) {
-            Color(light.rgbColor[0], light.rgbColor[1], light.rgbColor[2])
-        } else if (light.colorTempKelvin != null) {
-            kelvinToColor(light.colorTempKelvin)
-        } else {
-            CyanNeon
-        }
-    }
-
-    var lastNonZeroBrightness by remember(light.id) {
-        mutableFloatStateOf(if (light.brightness > 0.05f) light.brightness else 0.8f)
-    }
-
-    var localBrightness by remember(light.id) {
-        mutableFloatStateOf(if (light.isOn) (if (light.brightness > 0.05f) light.brightness else 0.8f) else 0f)
-    }
-
-    var isDraggingBrightness by remember { mutableStateOf(false) }
-
-    LaunchedEffect(light.isOn, light.brightness) {
-        if (!isDraggingBrightness) {
-            if (light.isOn) {
-                val b = if (light.brightness > 0.05f) light.brightness else 0.8f
-                localBrightness = b
-                lastNonZeroBrightness = b
-            } else {
-                localBrightness = 0f
-            }
-        }
-    }
+    val borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .clickable { onClick() }
-            .border(1.dp, animatedBorder, RoundedCornerShape(20.dp)),
+            .clickable { onOpenChart() }
+            .border(1.dp, borderColor, RoundedCornerShape(20.dp)),
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (light.isOn) bulbActiveColor.copy(alpha = 0.08f) else cardColor
-        )
+        colors = CardDefaults.cardColors(containerColor = cardColor)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp)
-        ) {
-            // Icon + Toggle Switch Row
+        Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(ElectricBlue.copy(alpha = 0.15f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Timeline,
+                            contentDescription = null,
+                            tint = ElectricBlue,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "Lịch sử tiêu thụ 7 ngày gần nhất",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = textPrimary
+                        )
+                        Text(
+                            text = "Chạm để xem biểu đồ chi tiết",
+                            fontSize = 11.sp,
+                            color = textSecondary
+                        )
+                    }
+                }
+
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = textSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            if (dailyHistory.isEmpty()) {
+                Text(
+                    text = "Đang tải dữ liệu lịch sử từ máy chủ...",
+                    fontSize = 12.sp,
+                    color = textSecondary,
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
+            } else {
+                val maxKwh = (dailyHistory.maxOfOrNull { it.kwhUsed } ?: 1.0).coerceAtLeast(1.0)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    dailyHistory.takeLast(7).forEach { record ->
+                        val ratio = (record.kwhUsed / maxKwh).toFloat().coerceIn(0.12f, 1f)
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = String.format(java.util.Locale.US, "%.1f", record.kwhUsed),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = textPrimary
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Box(
+                                modifier = Modifier
+                                    .width(14.dp)
+                                    .height((50 * ratio).dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(CyanNeon, ElectricBlue)
+                                        )
+                                    )
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = record.dayLabel.ifBlank { record.date.takeLast(5) },
+                                fontSize = 9.sp,
+                                color = textSecondary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ElectricalSafetyCard(powerData: PowerMeterData?) {
+    val cardColor = MaterialTheme.colorScheme.surfaceVariant
+    val textPrimary = MaterialTheme.colorScheme.onBackground
+    val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, borderColor, RoundedCornerShape(20.dp)),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = cardColor)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
-                        .background(
-                            if (light.isOn) bulbActiveColor.copy(alpha = 0.22f)
-                            else textSecondary.copy(alpha = 0.12f)
-                        ),
+                        .background(SuccessGreen.copy(alpha = 0.15f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Lightbulb,
+                        imageVector = Icons.Rounded.Security,
                         contentDescription = null,
-                        tint = bulbActiveColor,
-                        modifier = Modifier.size(20.dp)
+                        tint = SuccessGreen,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
-
-                Switch(
-                    checked = light.isOn,
-                    onCheckedChange = { turnOn ->
-                        if (turnOn) {
-                            val b = if (localBrightness > 0.05f) localBrightness else lastNonZeroBrightness
-                            localBrightness = b
-                            onToggle(true)
-                            onBrightnessChange(b)
-                        } else {
-                            if (localBrightness > 0.05f) {
-                                lastNonZeroBrightness = localBrightness
-                            }
-                            localBrightness = 0f
-                            onToggle(false)
-                        }
-                    },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = ElectricBlue,
-                        uncheckedThumbColor = textSecondary,
-                        uncheckedTrackColor = MaterialTheme.colorScheme.surface
+                Spacer(modifier = Modifier.width(10.dp))
+                Column {
+                    Text(
+                        text = "Tiêu chuẩn an toàn & Chất lượng điện",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = textPrimary
                     )
-                )
+                    Text(
+                        text = "Tự động ngắt khi phát hiện sự cố",
+                        fontSize = 11.sp,
+                        color = textSecondary
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Light Name & Room
-            Text(
-                text = light.name,
-                color = textPrimary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(2.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = light.room,
-                    color = textSecondary,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-
-                if (light.isMiot) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = if (light.isLocalLan) CyanAccent.copy(alpha = 0.14f) else EnergyAmber.copy(alpha = 0.14f)
-                    ) {
-                        Text(
-                            text = if (light.isLocalLan) "⚡ MIoT LAN" else "☁️ MIoT",
-                            color = if (light.isLocalLan) CyanNeon else EnergyAmber,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Brightness Slider (hoặc trạng thái công tắc nếu không hỗ trợ chỉnh độ sáng)
-            if (light.supportsBrightness) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Slider(
-                        value = localBrightness,
-                        onValueChange = { newB ->
-                            isDraggingBrightness = true
-                            localBrightness = newB
-                            if (newB > 0.01f) {
-                                lastNonZeroBrightness = newB
-                            }
-                        },
-                        onValueChangeFinished = {
-                            isDraggingBrightness = false
-                            if (localBrightness <= 0.01f) {
-                                localBrightness = 0f
-                                onToggle(false)
-                            } else {
-                                if (!light.isOn) {
-                                    onToggle(true)
-                                }
-                                onBrightnessChange(localBrightness)
-                            }
-                        },
-                        enabled = true,
-                        modifier = Modifier.weight(1f),
-                        colors = SliderDefaults.colors(
-                            thumbColor = if (light.isOn || localBrightness > 0f) CyanNeon else textSecondary,
-                            activeTrackColor = CyanAccent,
-                            inactiveTrackColor = textSecondary.copy(alpha = 0.25f)
-                        )
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
+                Column {
+                    Text(text = "Tần số định mức", fontSize = 11.sp, color = textSecondary)
                     Text(
-                        text = "${(localBrightness * 100).toInt()}%",
-                        color = if (light.isOn || localBrightness > 0f) textSecondary else textSecondary.copy(alpha = 0.5f),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
+                        text = "50.0 Hz",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = textPrimary
                     )
                 }
-            } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(38.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(cardColor.copy(alpha = 0.5f))
-                        .padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+
+                Column {
+                    Text(text = "Hệ số công suất", fontSize = 11.sp, color = textSecondary)
                     Text(
-                        text = "Công tắc",
-                        color = textSecondary,
-                        fontSize = 11.sp
+                        text = if (powerData?.powerFactor != null) "PF ${powerData.powerFactor}" else "PF 0.98",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = textPrimary
                     )
+                }
+
+                Column {
+                    Text(text = "Giới hạn quá tải", fontSize = 11.sp, color = textSecondary)
                     Text(
-                        text = if (light.isOn) "BẬT" else "TẮT",
-                        color = if (light.isOn) ElectricBlue else textSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
+                        text = "63 A",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = textPrimary
+                    )
+                }
+
+                Column {
+                    Text(text = "Chống giật rò", fontSize = 11.sp, color = textSecondary)
+                    Text(
+                        text = "≤ 30 mA",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SuccessGreen
                     )
                 }
             }
