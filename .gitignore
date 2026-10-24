@@ -20,6 +20,9 @@ google-services.json
 *.keystore
 keystore
 keystore.properties
+keystore_base64.txt
 *.apk
 *.aab
 app/release/
+app/keystore.jks
+
