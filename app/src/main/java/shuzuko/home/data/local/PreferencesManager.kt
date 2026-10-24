@@ -9,6 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import shuzuko.home.domain.model.AirFryerData
 import shuzuko.home.domain.model.AppThemeMode
+import shuzuko.home.domain.model.DailyEnergyRecord
 import shuzuko.home.domain.model.HomeAssistantConfig
 import shuzuko.home.domain.model.MijiaScaleData
 import shuzuko.home.domain.model.PowerMeterData
@@ -480,6 +481,48 @@ class PreferencesManager(context: Context) {
                 put("uptimeFormatted", data.uptimeFormatted)
             }
             prefs.edit().putString("cached_router_data", json.toString()).apply()
+        } catch (_: Exception) {}
+    }
+
+    fun loadCachedDailyEnergyHistory(): List<DailyEnergyRecord> {
+        val str = prefs.getString("cached_daily_energy_history", null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(str)
+            val list = mutableListOf<DailyEnergyRecord>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                list.add(
+                    DailyEnergyRecord(
+                        date = obj.getString("date"),
+                        dayLabel = obj.optString("dayLabel", ""),
+                        startKwh = obj.optDouble("startKwh", 0.0),
+                        endKwh = obj.optDouble("endKwh", 0.0),
+                        kwhUsed = obj.optDouble("kwhUsed", 0.0),
+                        costVnd = obj.optLong("costVnd", 0L)
+                    )
+                )
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveCachedDailyEnergyHistory(records: List<DailyEnergyRecord>) {
+        try {
+            val arr = JSONArray()
+            for (item in records) {
+                val obj = JSONObject().apply {
+                    put("date", item.date)
+                    put("dayLabel", item.dayLabel)
+                    put("startKwh", item.startKwh)
+                    put("endKwh", item.endKwh)
+                    put("kwhUsed", item.kwhUsed)
+                    put("costVnd", item.costVnd)
+                }
+                arr.put(obj)
+            }
+            prefs.edit().putString("cached_daily_energy_history", arr.toString()).apply()
         } catch (_: Exception) {}
     }
 

@@ -251,11 +251,6 @@ fun HomeScreen(
                 )
             }
 
-            // --- 3. THẺ THÔNG SỐ BẢO VỆ & AN TOÀN ĐIỆN LƯỚI ---
-            item(span = { GridItemSpan(2) }) {
-                ElectricalSafetyCard(powerData = powerData)
-            }
-
             // Bottom space for floating navigation bar
             item(span = { GridItemSpan(2) }) {
                 Spacer(modifier = Modifier.height(96.dp))
@@ -1039,14 +1034,18 @@ private fun RecentEnergyHistoryCard(
                     modifier = Modifier.padding(vertical = 8.dp)
                 )
             } else {
-                val maxKwh = (dailyHistory.maxOfOrNull { it.kwhUsed } ?: 1.0).coerceAtLeast(1.0)
+                val recent7 = dailyHistory.take(7).reversed()
+                val maxKwh = (recent7.maxOfOrNull { it.kwhUsed } ?: 1.0).coerceAtLeast(0.5)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.Bottom
                 ) {
-                    dailyHistory.takeLast(7).forEach { record ->
-                        val ratio = (record.kwhUsed / maxKwh).toFloat().coerceIn(0.12f, 1f)
+                    recent7.forEach { record ->
+                        val isNonZero = record.kwhUsed > 0.01
+                        val ratio = if (isNonZero) (record.kwhUsed / maxKwh).toFloat().coerceIn(0.14f, 1f) else 0f
+                        val barHeight = if (isNonZero) (46 * ratio).dp + 6.dp else 5.dp
+
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.weight(1f)
@@ -1054,128 +1053,40 @@ private fun RecentEnergyHistoryCard(
                             Text(
                                 text = String.format(java.util.Locale.US, "%.1f", record.kwhUsed),
                                 fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = textPrimary
+                                fontWeight = if (isNonZero) FontWeight.Bold else FontWeight.Normal,
+                                color = if (isNonZero) textPrimary else textSecondary.copy(alpha = 0.6f)
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Box(
                                 modifier = Modifier
                                     .width(14.dp)
-                                    .height((50 * ratio).dp)
+                                    .height(barHeight)
                                     .clip(RoundedCornerShape(4.dp))
                                     .background(
-                                        Brush.verticalGradient(
-                                            listOf(CyanNeon, ElectricBlue)
-                                        )
+                                        if (isNonZero) {
+                                            Brush.verticalGradient(listOf(CyanNeon, ElectricBlue))
+                                        } else {
+                                            Brush.verticalGradient(
+                                                listOf(
+                                                    cardColor.copy(alpha = 0.9f),
+                                                    textSecondary.copy(alpha = 0.25f)
+                                                )
+                                            )
+                                        }
                                     )
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = record.dayLabel.ifBlank { record.date.takeLast(5) },
+                                text = when (record.dayLabel) {
+                                    "Hôm nay" -> "H.nay"
+                                    "Hôm qua" -> "H.qua"
+                                    else -> record.dayLabel.ifBlank { record.date.takeLast(5) }
+                                },
                                 fontSize = 9.sp,
                                 color = textSecondary
                             )
                         }
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ElectricalSafetyCard(powerData: PowerMeterData?) {
-    val cardColor = MaterialTheme.colorScheme.surfaceVariant
-    val textPrimary = MaterialTheme.colorScheme.onBackground
-    val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
-    val borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, borderColor, RoundedCornerShape(20.dp)),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = cardColor)
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(SuccessGreen.copy(alpha = 0.15f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Security,
-                        contentDescription = null,
-                        tint = SuccessGreen,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Column {
-                    Text(
-                        text = "Tiêu chuẩn an toàn & Chất lượng điện",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = textPrimary
-                    )
-                    Text(
-                        text = "Tự động ngắt khi phát hiện sự cố",
-                        fontSize = 11.sp,
-                        color = textSecondary
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column {
-                    Text(text = "Tần số định mức", fontSize = 11.sp, color = textSecondary)
-                    Text(
-                        text = "50.0 Hz",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = textPrimary
-                    )
-                }
-
-                Column {
-                    Text(text = "Hệ số công suất", fontSize = 11.sp, color = textSecondary)
-                    Text(
-                        text = if (powerData?.powerFactor != null) "PF ${powerData.powerFactor}" else "PF 0.98",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = textPrimary
-                    )
-                }
-
-                Column {
-                    Text(text = "Giới hạn quá tải", fontSize = 11.sp, color = textSecondary)
-                    Text(
-                        text = "63 A",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = textPrimary
-                    )
-                }
-
-                Column {
-                    Text(text = "Chống giật rò", fontSize = 11.sp, color = textSecondary)
-                    Text(
-                        text = "≤ 30 mA",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = SuccessGreen
-                    )
                 }
             }
         }

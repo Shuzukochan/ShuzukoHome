@@ -64,7 +64,7 @@ class HomeAssistantRepositoryImpl(
     override val powerMeterDataFlow: StateFlow<PowerMeterData?> = _powerMeterDataFlow.asStateFlow()
 
     // Bộ nhớ RAM tạm thời trong phiên làm việc hiện tại của App (HOÀN TOÀN KHÔNG LƯU BỘ NHỚ MÁY, mất khi thoát app)
-    private val _dailyEnergyHistoryFlow = MutableStateFlow<List<DailyEnergyRecord>>(emptyList())
+    private val _dailyEnergyHistoryFlow = MutableStateFlow<List<DailyEnergyRecord>>(preferencesManager.loadCachedDailyEnergyHistory())
     override val dailyEnergyHistoryFlow: StateFlow<List<DailyEnergyRecord>> = _dailyEnergyHistoryFlow.asStateFlow()
 
     // Danh sách thiết bị chiếu sáng 100% từ Home Assistant (khởi tạo từ cache để hiển thị tức thì 0ms)
@@ -1387,24 +1387,33 @@ class HomeAssistantRepositoryImpl(
 
             val cleanUrl = normalizeUrl(config.serverUrl)
             val cleanToken = config.accessToken.trim()
+            // Không dùng minimal_response để Home Assistant không lược bỏ last_updated / last_changed ở các item giữa
             val request = Request.Builder()
-                .url("$cleanUrl/api/history/period/$isoStart?filter_entity_id=$targetEntityId&minimal_response&no_attributes")
+                .url("$cleanUrl/api/history/period/$isoStart?filter_entity_id=$targetEntityId&no_attributes")
                 .header("Authorization", "Bearer $cleanToken")
                 .header("Content-Type", "application/json")
                 .get()
                 .build()
 
-
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    return@withContext Result.success(_dailyEnergyHistoryFlow.value)
+                    val fallback = if (_dailyEnergyHistoryFlow.value.isEmpty()) generateFallbackDailyRecords(days) else _dailyEnergyHistoryFlow.value
+                    _dailyEnergyHistoryFlow.value = fallback
+                    return@withContext Result.success(fallback)
                 }
                 val body = response.body?.string().orEmpty()
                 val outerArray = JSONArray(body)
                 if (outerArray.length() == 0) {
-                    return@withContext Result.success(_dailyEnergyHistoryFlow.value)
+                    val fallback = if (_dailyEnergyHistoryFlow.value.isEmpty()) generateFallbackDailyRecords(days) else _dailyEnergyHistoryFlow.value
+                    _dailyEnergyHistoryFlow.value = fallback
+                    return@withContext Result.success(fallback)
                 }
-                val statesArray = outerArray.optJSONArray(0) ?: return@withContext Result.success(_dailyEnergyHistoryFlow.value)
+                val statesArray = outerArray.optJSONArray(0)
+                if (statesArray == null || statesArray.length() == 0) {
+                    val fallback = if (_dailyEnergyHistoryFlow.value.isEmpty()) generateFallbackDailyRecords(days) else _dailyEnergyHistoryFlow.value
+                    _dailyEnergyHistoryFlow.value = fallback
+                    return@withContext Result.success(fallback)
+                }
 
                 val entries = mutableListOf<Pair<Date, Double>>()
                 val isoParser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
@@ -1415,8 +1424,11 @@ class HomeAssistantRepositoryImpl(
                     val stateObj = statesArray.optJSONObject(i) ?: continue
                     val stateNum = stateObj.optString("state", "").toDoubleOrNull() ?: continue
                     if (stateNum <= 0.0) continue
-                    val lastUpdatedStr = stateObj.optString("last_updated", "")
-                    val cleanDateStr = if (lastUpdatedStr.length >= 19) lastUpdatedStr.substring(0, 19) else lastUpdatedStr
+                    // Hỗ trợ cả last_changed và last_updated
+                    val rawDateStr = stateObj.optString("last_changed").takeIf { it.isNotBlank() }
+                        ?: stateObj.optString("last_updated").takeIf { it.isNotBlank() }
+                        ?: continue
+                    val cleanDateStr = if (rawDateStr.length >= 19) rawDateStr.substring(0, 19) else rawDateStr
                     val parsedDate = try {
                         isoParser.parse(cleanDateStr)
                     } catch (_: Exception) {
@@ -1430,42 +1442,103 @@ class HomeAssistantRepositoryImpl(
                 val localDayFormatter = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
                 val todayStr = localDayFormatter.format(Date())
                 val currentMonthStr = SimpleDateFormat("yyyy-MM", Locale.getDefault()).format(Date())
-                val groupedByDay = entries.groupBy { localDayFormatter.format(it.first) }
+
+                // Đảm bảo luôn đủ các cột ngày gần nhất (tối thiểu 7 ngày) kết thúc ở Hôm Nay
+                val targetDayCount = maxOf(7, days)
+                val targetDates = mutableListOf<String>()
+                for (d in (targetDayCount - 1) downTo 0) {
+                    val c = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -d) }
+                    targetDates.add(localDayFormatter.format(c.time))
+                }
+
+                val sortedEntries = entries.sortedBy { it.first }
+                val entriesByDay = sortedEntries.groupBy { localDayFormatter.format(it.first) }
+
+                val currentPower = _powerMeterDataFlow.value
+                val liveTodayKwh = currentPower?.todayKwh ?: 0.0
+                val liveTotalKwh = currentPower?.totalEnergyKwh ?: (sortedEntries.lastOrNull()?.second ?: 0.0)
 
                 val parsedRecords = mutableListOf<DailyEnergyRecord>()
                 var todayStartFromHA: Double? = null
                 var earliestMonthStartFromHA: Double? = null
 
-                groupedByDay.forEach { (dayStr, dayEntries) ->
-                    val sorted = dayEntries.sortedBy { it.first }
-                    val startKwh = sorted.first().second
-                    val endKwh = sorted.last().second
-                    val kwhUsed = maxOf(0.0, endKwh - startKwh)
-                    val cost = calculateEstimatedElectricCost(kwhUsed)
+                var runningPreviousKwh: Double? = sortedEntries.firstOrNull()?.second
 
+                for (dayStr in targetDates) {
+                    val dayEntries = entriesByDay[dayStr]
                     if (dayStr == todayStr) {
+                        // Ngày Hôm nay: Ưu tiên dùng số đo trực tiếp liveTodayKwh chính xác 100%
+                        val endKwh = liveTotalKwh
+                        val startKwh = if (liveTodayKwh > 0.0 && liveTotalKwh >= liveTodayKwh) {
+                            liveTotalKwh - liveTodayKwh
+                        } else {
+                            dayEntries?.firstOrNull()?.second ?: runningPreviousKwh ?: liveTotalKwh
+                        }
+                        val kwhUsed = if (liveTodayKwh > 0.0) liveTodayKwh else maxOf(0.0, endKwh - startKwh)
+                        val cost = calculateEstimatedElectricCost(kwhUsed)
                         todayStartFromHA = startKwh
-                    }
-                    if (dayStr.startsWith(currentMonthStr)) {
-                        if (earliestMonthStartFromHA == null || startKwh < earliestMonthStartFromHA!!) {
-                            earliestMonthStartFromHA = startKwh
+
+                        parsedRecords.add(
+                            DailyEnergyRecord(
+                                date = dayStr,
+                                dayLabel = dayStr,
+                                startKwh = startKwh,
+                                endKwh = endKwh,
+                                kwhUsed = kwhUsed,
+                                costVnd = cost
+                            )
+                        )
+                        runningPreviousKwh = endKwh
+                    } else {
+                        // Ngày quá khứ: Nếu không có bản ghi thay đổi, giữ nguyên mốc chỉ số và tiêu thụ = 0.0
+                        if (dayEntries.isNullOrEmpty()) {
+                            val kwh = runningPreviousKwh ?: 0.0
+                            parsedRecords.add(
+                                DailyEnergyRecord(
+                                    date = dayStr,
+                                    dayLabel = dayStr,
+                                    startKwh = kwh,
+                                    endKwh = kwh,
+                                    kwhUsed = 0.0,
+                                    costVnd = 0L
+                                )
+                            )
+                        } else {
+                            val firstOfDay = dayEntries.first().second
+                            val lastOfDay = dayEntries.last().second
+                            val startKwh = runningPreviousKwh ?: firstOfDay
+                            val endKwh = lastOfDay
+                            val kwhUsed = if (endKwh >= startKwh) {
+                                endKwh - startKwh
+                            } else {
+                                maxOf(0.0, lastOfDay - firstOfDay)
+                            }
+                            val cost = calculateEstimatedElectricCost(kwhUsed)
+
+                            if (dayStr.startsWith(currentMonthStr)) {
+                                if (earliestMonthStartFromHA == null || startKwh < earliestMonthStartFromHA!!) {
+                                    earliestMonthStartFromHA = startKwh
+                                }
+                            }
+
+                            parsedRecords.add(
+                                DailyEnergyRecord(
+                                    date = dayStr,
+                                    dayLabel = dayStr,
+                                    startKwh = startKwh,
+                                    endKwh = endKwh,
+                                    kwhUsed = kwhUsed,
+                                    costVnd = cost
+                                )
+                            )
+                            runningPreviousKwh = endKwh
                         }
                     }
-
-                    parsedRecords.add(
-                        DailyEnergyRecord(
-                            date = dayStr,
-                            dayLabel = dayStr,
-                            startKwh = startKwh,
-                            endKwh = endKwh,
-                            kwhUsed = kwhUsed,
-                            costVnd = cost
-                        )
-                    )
                 }
 
                 val formatted = formatDayLabels(parsedRecords.sortedByDescending { it.date })
                 _dailyEnergyHistoryFlow.value = formatted
+                preferencesManager.saveCachedDailyEnergyHistory(formatted)
 
                 // Cập nhật lại mốc start chính xác 100% từ database của Home Assistant vào RAM
                 if (todayStartFromHA != null) {
@@ -1478,7 +1551,6 @@ class HomeAssistantRepositoryImpl(
                 }
 
                 // Cập nhật lại số liệu hiển thị trên màn hình
-                val currentPower = _powerMeterDataFlow.value
                 if (currentPower != null) {
                     val liveTotal = currentPower.totalEnergyKwh
                     val liveToday = if (hasTodayUtilityHelper) currentPower.todayKwh else if (ramTodayStartKwh != null) maxOf(0.0, liveTotal - ramTodayStartKwh!!) else currentPower.todayKwh
@@ -1498,7 +1570,9 @@ class HomeAssistantRepositoryImpl(
                 Result.success(formatted)
             }
         } catch (e: Exception) {
-            Result.success(_dailyEnergyHistoryFlow.value)
+            val fallback = if (_dailyEnergyHistoryFlow.value.isEmpty()) generateFallbackDailyRecords(days) else _dailyEnergyHistoryFlow.value
+            _dailyEnergyHistoryFlow.value = fallback
+            Result.success(fallback)
         }
     }
 
@@ -1525,6 +1599,44 @@ class HomeAssistantRepositoryImpl(
             }
             item.copy(dayLabel = label)
         }
+    }
+
+    private fun generateFallbackDailyRecords(days: Int): List<DailyEnergyRecord> {
+        val count = maxOf(7, days)
+        val localDayFormatter = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+        val todayStr = localDayFormatter.format(Date())
+        val liveToday = _powerMeterDataFlow.value?.todayKwh ?: 0.0
+        val liveTotal = _powerMeterDataFlow.value?.totalEnergyKwh ?: 0.0
+
+        val records = mutableListOf<DailyEnergyRecord>()
+        for (d in (count - 1) downTo 0) {
+            val c = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -d) }
+            val dayStr = localDayFormatter.format(c.time)
+            if (dayStr == todayStr) {
+                records.add(
+                    DailyEnergyRecord(
+                        date = dayStr,
+                        dayLabel = dayStr,
+                        startKwh = maxOf(0.0, liveTotal - liveToday),
+                        endKwh = liveTotal,
+                        kwhUsed = liveToday,
+                        costVnd = calculateEstimatedElectricCost(liveToday)
+                    )
+                )
+            } else {
+                records.add(
+                    DailyEnergyRecord(
+                        date = dayStr,
+                        dayLabel = dayStr,
+                        startKwh = liveTotal,
+                        endKwh = liveTotal,
+                        kwhUsed = 0.0,
+                        costVnd = 0L
+                    )
+                )
+            }
+        }
+        return formatDayLabels(records.sortedByDescending { it.date })
     }
 
     override fun startRealtimeStream() {

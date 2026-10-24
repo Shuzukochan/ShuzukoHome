@@ -366,10 +366,11 @@ private fun DailyChartContent(
     }
 
     val maxUsage = remember(chartItems) {
-        maxOf(0.1, chartItems.maxOfOrNull { it.kwhUsed } ?: 1.0)
+        (chartItems.maxOfOrNull { it.kwhUsed } ?: 1.0).coerceAtLeast(0.5)
     }
     val avgUsage = remember(chartItems) {
-        if (chartItems.isNotEmpty()) chartItems.map { it.kwhUsed }.average() else 0.0
+        val nonZeroItems = chartItems.filter { it.kwhUsed > 0.01 }
+        if (nonZeroItems.isNotEmpty()) nonZeroItems.map { it.kwhUsed }.average() else if (chartItems.isNotEmpty()) chartItems.map { it.kwhUsed }.average() else 0.0
     }
 
     LazyColumn(
@@ -481,8 +482,9 @@ private fun DailyChartContent(
                     ) {
                         chartItems.forEach { record ->
                             val isSelected = selectedRecord?.date == record.date
-                            val ratio = (record.kwhUsed / maxUsage).coerceIn(0.04, 1.0).toFloat()
-                            val barHeightDp = (ratio * 88).dp
+                            val isNonZero = record.kwhUsed > 0.01
+                            val ratio = if (isNonZero) (record.kwhUsed / maxUsage).toFloat().coerceIn(0.12f, 1.0f) else 0f
+                            val barHeightDp = if (isNonZero) (ratio * 78).dp + 8.dp else 6.dp
 
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -492,14 +494,14 @@ private fun DailyChartContent(
                                     .fillMaxHeight()
                                     .clip(RoundedCornerShape(8.dp))
                                     .clickable { selectedRecord = record }
-                                    .padding(horizontal = 3.dp)
+                                    .padding(horizontal = 2.dp)
                             ) {
                                 // Số kWh trên đỉnh cột
                                 Text(
-                                    text = String.format("%.1f", record.kwhUsed),
-                                    color = if (isSelected) EnergyAmber else textSecondary,
+                                    text = String.format(java.util.Locale.US, "%.1f", record.kwhUsed),
+                                    color = if (isSelected) EnergyAmber else if (isNonZero) textPrimary else textSecondary.copy(alpha = 0.6f),
                                     fontSize = 9.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    fontWeight = if (isSelected || isNonZero) FontWeight.Bold else FontWeight.Normal,
                                     maxLines = 1
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
@@ -513,8 +515,15 @@ private fun DailyChartContent(
                                         .background(
                                             if (isSelected) {
                                                 Brush.verticalGradient(listOf(EnergyAmber, Color(0xFFF97316)))
-                                            } else {
+                                            } else if (isNonZero) {
                                                 Brush.verticalGradient(listOf(CyanNeon, ElectricBlue))
+                                            } else {
+                                                Brush.verticalGradient(
+                                                    listOf(
+                                                        cardColor.copy(alpha = 0.9f),
+                                                        textSecondary.copy(alpha = 0.25f)
+                                                    )
+                                                )
                                             }
                                         )
                                         .then(
