@@ -15,6 +15,7 @@ data class PowerMeterData(
     val isSwitchOn: Boolean = true,            // Trạng thái cấp điện của aptomat/van điện
     val switchEntityId: String? = null,        // Entity ID điều khiển đóng ngắt nguồn điện
     val energyEntityId: String? = null,        // Entity ID của cảm biến điện năng tổng (để gọi History API)
+    val todayEnergyEntityId: String? = null,   // Entity ID của cảm biến điện năng hôm nay (Utility Meter 'dien_hom_nay')
     val todayCostVnd: Long = 0L,               // Tiền điện ước tính hôm nay
     val estimatedCostVnd: Long = 0L,           // Tiền điện ước tính tháng này theo bậc thang EVN
     val powerEntityName: String = "Công tơ điện",

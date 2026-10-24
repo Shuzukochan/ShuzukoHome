@@ -177,6 +177,7 @@ class PreferencesManager(context: Context) {
                 isSwitchOn = json.optBoolean("isSwitchOn", true),
                 switchEntityId = json.optString("switchEntityId").takeIf { it.isNotBlank() },
                 energyEntityId = json.optString("energyEntityId").takeIf { it.isNotBlank() },
+                todayEnergyEntityId = json.optString("todayEnergyEntityId").takeIf { it.isNotBlank() },
                 todayCostVnd = json.optLong("todayCostVnd", 0L),
                 estimatedCostVnd = json.optLong("estimatedCostVnd", 0L),
                 powerEntityName = json.optString("powerEntityName", "Công tơ điện"),
@@ -204,6 +205,7 @@ class PreferencesManager(context: Context) {
                 put("isSwitchOn", data.isSwitchOn)
                 data.switchEntityId?.let { put("switchEntityId", it) }
                 data.energyEntityId?.let { put("energyEntityId", it) }
+                data.todayEnergyEntityId?.let { put("todayEnergyEntityId", it) }
                 put("todayCostVnd", data.todayCostVnd)
                 put("estimatedCostVnd", data.estimatedCostVnd)
                 put("powerEntityName", data.powerEntityName)

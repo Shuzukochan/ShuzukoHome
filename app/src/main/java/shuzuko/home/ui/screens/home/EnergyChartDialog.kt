@@ -602,10 +602,10 @@ private fun DailyChartContent(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = if (current.startKwh > 0 && current.endKwh > 0) {
-                                    "Chỉ số: ${String.format("%.2f", current.startKwh)} → ${String.format("%.2f", current.endKwh)}"
+                                text = if (current.startKwh > 0 && current.endKwh > 0 && current.startKwh != current.endKwh) {
+                                    "Chỉ số: ${String.format(java.util.Locale.US, "%.2f", current.startKwh)} → ${String.format(java.util.Locale.US, "%.2f", current.endKwh)}"
                                 } else {
-                                    "Lưu trữ server HA"
+                                    "Cảm biến: Điện hôm nay (Home Assistant)"
                                 },
                                 color = textSecondary,
                                 fontSize = 11.sp

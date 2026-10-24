@@ -84,6 +84,7 @@ class HomeAssistantRepositoryImpl(
     override val routerDataFlow: StateFlow<RouterData?> = _routerDataFlow.asStateFlow()
 
     private var lastDetectedEnergyEntityId: String? = null
+    private var lastDetectedTodayEntityId: String? = null
     private var hasTodayUtilityHelper: Boolean = false
     private var hasMonthUtilityHelper: Boolean = false
     private var ramTodayStartKwh: Double? = null
@@ -291,6 +292,7 @@ class HomeAssistantRepositoryImpl(
         var detectedTodayKwh: Double? = null
         var detectedMonthKwh: Double? = null
         var detectedEnergyEntityId: String? = null
+        var detectedTodayEntityId: String? = null
         var detectedVoltage: Double? = null
         var detectedCurrent: Double? = null
         var detectedPowerFactor: Double? = null
@@ -444,6 +446,9 @@ class HomeAssistantRepositoryImpl(
                     if (dailyNum >= 0) {
                         detectedTodayKwh = dailyNum
                         hasTodayUtilityHelper = true
+                        val fullEntityId = entity.optString("entity_id", "")
+                        detectedTodayEntityId = fullEntityId
+                        lastDetectedTodayEntityId = fullEntityId
                         val src = attrs.optString("source", "")
                         if (src.isNotBlank() && lastDetectedEnergyEntityId.isNullOrBlank()) {
                             lastDetectedEnergyEntityId = src
@@ -611,6 +616,7 @@ class HomeAssistantRepositoryImpl(
             isSwitchOn = detectedIsSwitchOn,
             switchEntityId = detectedSwitchEntityId,
             energyEntityId = detectedEnergyEntityId,
+            todayEnergyEntityId = detectedTodayEntityId,
             todayCostVnd = todayCost,
             estimatedCostVnd = monthCost,
             powerEntityName = sensorFriendlyName,
@@ -1372,10 +1378,14 @@ class HomeAssistantRepositoryImpl(
             return@withContext Result.success(_dailyEnergyHistoryFlow.value)
         }
 
-        val targetEntityId = _powerMeterDataFlow.value?.energyEntityId ?: lastDetectedEnergyEntityId
+        val todayId = _powerMeterDataFlow.value?.todayEnergyEntityId ?: lastDetectedTodayEntityId
+        val cumulativeId = _powerMeterDataFlow.value?.energyEntityId ?: lastDetectedEnergyEntityId
+        // Ưu tiên cảm biến Utility Meter ngày ('Dien Hom Nay') vì chứa dữ liệu tích luỹ từng ngày rõ ràng nhất
+        val targetEntityId = todayId?.takeIf { it.isNotBlank() } ?: cumulativeId
         if (targetEntityId.isNullOrBlank()) {
             return@withContext Result.success(_dailyEnergyHistoryFlow.value)
         }
+        val isDailyUtilitySensor = !todayId.isNullOrBlank() && targetEntityId == todayId
 
         try {
             val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
@@ -1423,7 +1433,7 @@ class HomeAssistantRepositoryImpl(
                 for (i in 0 until statesArray.length()) {
                     val stateObj = statesArray.optJSONObject(i) ?: continue
                     val stateNum = stateObj.optString("state", "").toDoubleOrNull() ?: continue
-                    if (stateNum <= 0.0) continue
+                    if (stateNum < 0.0) continue // Cho phép mốc 0.0 lúc nửa đêm reset
                     // Hỗ trợ cả last_changed và last_updated
                     val rawDateStr = stateObj.optString("last_changed").takeIf { it.isNotBlank() }
                         ?: stateObj.optString("last_updated").takeIf { it.isNotBlank() }
@@ -1462,64 +1472,50 @@ class HomeAssistantRepositoryImpl(
                 var todayStartFromHA: Double? = null
                 var earliestMonthStartFromHA: Double? = null
 
-                var runningPreviousKwh: Double? = sortedEntries.firstOrNull()?.second
-
-                for (dayStr in targetDates) {
-                    val dayEntries = entriesByDay[dayStr]
-                    if (dayStr == todayStr) {
-                        // Ngày Hôm nay: Ưu tiên dùng số đo trực tiếp liveTodayKwh chính xác 100%
-                        val endKwh = liveTotalKwh
-                        val startKwh = if (liveTodayKwh > 0.0 && liveTotalKwh >= liveTodayKwh) {
-                            liveTotalKwh - liveTodayKwh
+                if (isDailyUtilitySensor) {
+                    // Xử lý dữ liệu từ cảm biến Utility Meter ngày ('Dien Hom Nay')
+                    for (dayStr in targetDates) {
+                        val dayEntries = entriesByDay[dayStr]
+                        val maxValInDay = dayEntries?.maxOfOrNull { it.second } ?: 0.0
+                        val kwhUsed = if (dayStr == todayStr) {
+                            if (liveTodayKwh > 0.0) liveTodayKwh else maxValInDay
                         } else {
-                            dayEntries?.firstOrNull()?.second ?: runningPreviousKwh ?: liveTotalKwh
+                            maxValInDay
                         }
-                        val kwhUsed = if (liveTodayKwh > 0.0) liveTodayKwh else maxOf(0.0, endKwh - startKwh)
                         val cost = calculateEstimatedElectricCost(kwhUsed)
-                        todayStartFromHA = startKwh
+
+                        if (dayStr == todayStr) {
+                            todayStartFromHA = 0.0
+                        }
 
                         parsedRecords.add(
                             DailyEnergyRecord(
                                 date = dayStr,
                                 dayLabel = dayStr,
-                                startKwh = startKwh,
-                                endKwh = endKwh,
+                                startKwh = 0.0,
+                                endKwh = kwhUsed,
                                 kwhUsed = kwhUsed,
                                 costVnd = cost
                             )
                         )
-                        runningPreviousKwh = endKwh
-                    } else {
-                        // Ngày quá khứ: Nếu không có bản ghi thay đổi, giữ nguyên mốc chỉ số và tiêu thụ = 0.0
-                        if (dayEntries.isNullOrEmpty()) {
-                            val kwh = runningPreviousKwh ?: 0.0
-                            parsedRecords.add(
-                                DailyEnergyRecord(
-                                    date = dayStr,
-                                    dayLabel = dayStr,
-                                    startKwh = kwh,
-                                    endKwh = kwh,
-                                    kwhUsed = 0.0,
-                                    costVnd = 0L
-                                )
-                            )
-                        } else {
-                            val firstOfDay = dayEntries.first().second
-                            val lastOfDay = dayEntries.last().second
-                            val startKwh = runningPreviousKwh ?: firstOfDay
-                            val endKwh = lastOfDay
-                            val kwhUsed = if (endKwh >= startKwh) {
-                                endKwh - startKwh
-                            } else {
-                                maxOf(0.0, lastOfDay - firstOfDay)
-                            }
-                            val cost = calculateEstimatedElectricCost(kwhUsed)
+                    }
+                } else {
+                    // Xử lý dữ liệu từ cảm biến công tơ tổng tích luỹ (Cumulative Meter)
+                    var runningPreviousKwh: Double? = sortedEntries.firstOrNull()?.second
 
-                            if (dayStr.startsWith(currentMonthStr)) {
-                                if (earliestMonthStartFromHA == null || startKwh < earliestMonthStartFromHA!!) {
-                                    earliestMonthStartFromHA = startKwh
-                                }
+                    for (dayStr in targetDates) {
+                        val dayEntries = entriesByDay[dayStr]
+                        if (dayStr == todayStr) {
+                            // Ngày Hôm nay: Ưu tiên dùng số đo trực tiếp liveTodayKwh chính xác 100%
+                            val endKwh = liveTotalKwh
+                            val startKwh = if (liveTodayKwh > 0.0 && liveTotalKwh >= liveTodayKwh) {
+                                liveTotalKwh - liveTodayKwh
+                            } else {
+                                dayEntries?.firstOrNull()?.second ?: runningPreviousKwh ?: liveTotalKwh
                             }
+                            val kwhUsed = if (liveTodayKwh > 0.0) liveTodayKwh else maxOf(0.0, endKwh - startKwh)
+                            val cost = calculateEstimatedElectricCost(kwhUsed)
+                            todayStartFromHA = startKwh
 
                             parsedRecords.add(
                                 DailyEnergyRecord(
@@ -1532,6 +1528,50 @@ class HomeAssistantRepositoryImpl(
                                 )
                             )
                             runningPreviousKwh = endKwh
+                        } else {
+                            // Ngày quá khứ: Nếu không có bản ghi thay đổi, giữ nguyên mốc chỉ số và tiêu thụ = 0.0
+                            if (dayEntries.isNullOrEmpty()) {
+                                val kwh = runningPreviousKwh ?: 0.0
+                                parsedRecords.add(
+                                    DailyEnergyRecord(
+                                        date = dayStr,
+                                        dayLabel = dayStr,
+                                        startKwh = kwh,
+                                        endKwh = kwh,
+                                        kwhUsed = 0.0,
+                                        costVnd = 0L
+                                    )
+                                )
+                            } else {
+                                val firstOfDay = dayEntries.first().second
+                                val lastOfDay = dayEntries.last().second
+                                val startKwh = runningPreviousKwh ?: firstOfDay
+                                val endKwh = lastOfDay
+                                val kwhUsed = if (endKwh >= startKwh) {
+                                    endKwh - startKwh
+                                } else {
+                                    maxOf(0.0, lastOfDay - firstOfDay)
+                                }
+                                val cost = calculateEstimatedElectricCost(kwhUsed)
+
+                                if (dayStr.startsWith(currentMonthStr)) {
+                                    if (earliestMonthStartFromHA == null || startKwh < earliestMonthStartFromHA!!) {
+                                        earliestMonthStartFromHA = startKwh
+                                    }
+                                }
+
+                                parsedRecords.add(
+                                    DailyEnergyRecord(
+                                        date = dayStr,
+                                        dayLabel = dayStr,
+                                        startKwh = startKwh,
+                                        endKwh = endKwh,
+                                        kwhUsed = kwhUsed,
+                                        costVnd = cost
+                                    )
+                                )
+                                runningPreviousKwh = endKwh
+                            }
                         }
                     }
                 }
