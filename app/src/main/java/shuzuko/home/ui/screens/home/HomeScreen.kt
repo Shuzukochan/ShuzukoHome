@@ -1052,34 +1052,7 @@ private fun ElectricalParametersCard(
                 )
             }
 
-            // Hàng 3: Hệ số công suất cosφ & Tần số Hz (Chỉ hiển thị khi đồng hồ thực sự đo đạc và báo về)
-            val pf = powerData?.powerFactor
-            val freq = powerData?.frequencyHz
-            if (pf != null || freq != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (pf != null) {
-                        ParameterItemBox(
-                            modifier = Modifier.weight(1f),
-                            title = "Hệ số công suất",
-                            value = String.format(java.util.Locale.US, "%.2f", pf),
-                            badge = if (pf >= 0.90) "Tối ưu cosφ" else "Bình thường",
-                            badgeColor = CyanNeon
-                        )
-                    }
-                    if (freq != null) {
-                        ParameterItemBox(
-                            modifier = Modifier.weight(1f),
-                            title = "Tần số lưới",
-                            value = String.format(java.util.Locale.US, "%.1f Hz", freq),
-                            badge = "Chuẩn 50Hz",
-                            badgeColor = textSecondary
-                        )
-                    }
-                }
-            }
+
 
             // Footer: Trạng thái an toàn thiết bị & Thời gian cập nhật
             Surface(
@@ -1268,14 +1241,14 @@ private fun BreakerControlsCard(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(36.dp)
                                 .clip(CircleShape)
                                 .background(Brush.linearGradient(listOf(ElectricBlue, CyanNeon))),
                             contentAlignment = Alignment.Center
                         ) {
                             if (isTesting) {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier.size(18.dp),
                                     color = Color.White,
                                     strokeWidth = 2.dp
                                 )
@@ -1284,29 +1257,35 @@ private fun BreakerControlsCard(
                                     imageVector = Icons.Rounded.Shield,
                                     contentDescription = null,
                                     tint = Color.White,
-                                    modifier = Modifier.size(22.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Kiểm Tra Ngắt Dòng Rò (RCBO)",
+                                text = "Test dòng rò (RCBO)",
                                 color = textPrimary,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Bold
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = if (isTesting) "Đang thực hiện chu trình kiểm tra..." else "Kiểm tra cơ chế ngắt chống rò điện",
+                                text = if (isTesting) "Đang chạy chu trình kiểm tra..." else "Thử cơ chế ngắt chống giật",
                                 color = if (isTesting) CyanNeon else textSecondary,
-                                fontSize = 11.sp
+                                fontSize = 10.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             if (!powerData?.lastSelfTestTime.isNullOrBlank()) {
                                 Text(
-                                    text = "Lần kiểm tra gần nhất: ${powerData?.lastSelfTestTime}",
+                                    text = "Gần nhất: ${powerData?.lastSelfTestTime}",
                                     color = ElectricBlue,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Medium
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -1318,11 +1297,11 @@ private fun BreakerControlsCard(
                         modifier = Modifier.padding(start = 8.dp)
                     ) {
                         Text(
-                            text = if (isTesting) "Đang test" else "Kích hoạt",
+                            text = if (isTesting) "Đang test" else "Kiểm tra",
                             color = Color.White,
-                            fontSize = 11.5.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                         )
                     }
                 }
@@ -1344,22 +1323,6 @@ private fun BreakerControlsCard(
                     onCheckedChange = { newVal ->
                         val eid = powerData?.leakageProtEntityId ?: "switch.leakage_protection"
                         onToggleControl(eid, newVal, "leakage_prot")
-                    }
-                )
-
-                // 2. Tự động đóng lại (Auto Reclose)
-                BreakerSwitchItem(
-                    title = "Tự động đóng lại (Auto Reclose)",
-                    subtitle = "Tự cấp lại điện sau khi đã xử lý an toàn sự cố",
-                    icon = Icons.Rounded.Sync,
-                    iconTint = CyanNeon,
-                    isChecked = powerData?.isAutoRecloseOn ?: true,
-                    isLoading = togglingControlKey == "auto_reclose",
-                    onCheckedChange = { newVal ->
-                        val eid = powerData?.autoRecloseSwitchEntityId
-                            ?: powerData?.autoRecloseEntityId
-                            ?: "switch.auto_reclose"
-                        onToggleControl(eid, newVal, "auto_reclose")
                     }
                 )
 
@@ -1470,17 +1433,21 @@ private fun BreakerSwitchItem(
                     )
                 }
                 Spacer(modifier = Modifier.width(10.dp))
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = title,
                         color = textPrimary,
                         fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = subtitle,
                         color = textSecondary,
-                        fontSize = 10.5.sp
+                        fontSize = 10.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -1573,9 +1540,9 @@ private fun FaultSettingsCard(
                 }
             }
 
-            // 3 Hàng cài đặt ngưỡng bảo vệ (2 thẻ mỗi hàng, chạm vào để tùy chỉnh số)
+            // 3 Hàng cài đặt ngưỡng bảo vệ (5 ngưỡng thực tế từ Home Assistant)
             // Hàng 1: Dòng rò ngắt (mA) & Quá dòng tải (A)
-            val leakageLimit = powerData?.leakageLimitMa ?: 30.0
+            val leakageLimit = (powerData?.leakageLimitMa?.takeIf { it > 0 }) ?: 30.0
             val overcurrent = powerData?.overcurrentLimitA ?: 63.0
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1625,7 +1592,7 @@ private fun FaultSettingsCard(
             }
 
             // Hàng 2: Quá áp ngắt (V) & Thấp áp ngắt (V)
-            val overvoltage = powerData?.overvoltageLimitV ?: 275.0
+            val overvoltage = powerData?.overvoltageLimitV ?: 265.0
             val undervoltage = powerData?.undervoltageLimitV ?: 165.0
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1674,21 +1641,13 @@ private fun FaultSettingsCard(
                 )
             }
 
-            // Hàng 3: Nhiệt độ ngắt (°C) & Thời gian trễ tự đóng lại (giây)
+            // Hàng 3: Nhiệt độ ngắt an toàn (°C) - Thẻ ngang full-width
             val tempLimit = powerData?.tempLimitC ?: 70.0
-            val recloseSec = powerData?.recloseDelaySeconds ?: 30.0
-            val recloseTimes = powerData?.autoRecloseTimes ?: 3
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FaultSettingItemBox(
-                    modifier = Modifier.weight(1f),
-                    title = "Nhiệt độ ngắt",
-                    value = "${tempLimit.toInt()} °C",
-                    valueColor = EnergyAmber,
-                    subtext = "Chống cháy nổ nhiệt",
-                    onClick = {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable {
                         onEditSetting(
                             FaultSettingEditTarget(
                                 title = "Ngưỡng ngắt nhiệt độ",
@@ -1700,29 +1659,51 @@ private fun FaultSettingsCard(
                                 step = 1.0
                             )
                         )
-                    }
-                )
-
-                FaultSettingItemBox(
-                    modifier = Modifier.weight(1f),
-                    title = "Trễ tự đóng lại",
-                    value = "${recloseSec.toInt()}s",
-                    valueColor = textPrimary,
-                    subtext = "Thử lại $recloseTimes lần",
-                    onClick = {
-                        onEditSetting(
-                            FaultSettingEditTarget(
-                                title = "Thời gian trễ tự đóng lại",
-                                entityId = powerData?.recloseDelayEntityId,
-                                currentValue = recloseSec,
-                                unit = "giây",
-                                min = 5.0,
-                                max = 120.0,
-                                step = 5.0
-                            )
+                    },
+                color = subCardColor,
+                shape = RoundedCornerShape(12.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, subBorder)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Nhiệt độ ngắt",
+                            color = textSecondary,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Chống cháy nổ nhiệt Aptomat",
+                            color = textSecondary.copy(alpha = 0.8f),
+                            fontSize = 9.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "${tempLimit.toInt()} °C",
+                            color = EnergyAmber,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = null,
+                            tint = textSecondary.copy(alpha = 0.6f),
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
+                }
             }
 
             // Ghi chú sự cố gần nhất

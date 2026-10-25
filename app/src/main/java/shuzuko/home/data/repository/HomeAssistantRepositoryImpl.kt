@@ -439,11 +439,20 @@ class HomeAssistantRepositoryImpl(
                     }
                 }
 
+                val isLeakageLimitEntity = (entityId.contains("leakage") || entityId.contains("loudian") || fnLower.contains("dòng rò")) &&
+                        (domain == "number" || domain == "select" ||
+                         entityId.contains("limit") || entityId.contains("threshold") || entityId.contains("trip") ||
+                         entityId.contains("protect") || entityId.contains("baohu") || entityId.contains("alarm") ||
+                         entityId.contains("set") || fnLower.contains("ngưỡng") || fnLower.contains("bảo vệ") || fnLower.contains("cảnh báo")) &&
+                        !entityId.endsWith("_leakage_current") && !entityId.endsWith("_loudiandianliu") &&
+                        !entityId.endsWith(".loudian") && !entityId.endsWith(".leakage")
+                val parsedLeakageNum = stateNum ?: stateStr.replace(Regex("[^0-9.]"), "").toDoubleOrNull()
+                if (isLeakageLimitEntity && parsedLeakageNum != null && parsedLeakageNum in 10.0..100.0) {
+                    detectedLeakageLimitMa = parsedLeakageNum
+                    detectedLeakageLimitEntityId = fullEid
+                }
+
                 if (stateNum != null) {
-                    if (entityId.contains("leakage") || entityId.contains("loudian") || fnLower.contains("dòng rò")) {
-                        detectedLeakageLimitMa = stateNum
-                        detectedLeakageLimitEntityId = fullEid
-                    }
                     if ((entityId.contains("overcurrent") || (entityId.contains("current") && (entityId.contains("limit") || entityId.contains("threshold") || entityId.contains("trip") || entityId.contains("rated")))) && stateNum in 1.0..100.0) {
                         detectedOvercurrentLimitA = stateNum
                         detectedOvercurrentLimitEntityId = fullEid
@@ -2567,6 +2576,34 @@ class HomeAssistantRepositoryImpl(
                 val attrTemp = attrs.optDouble("temperature", Double.NaN).takeIf { !it.isNaN() }
                 if (attrTemp != null && attrTemp in -20.0..100.0) {
                     updated = updated.copy(temperatureC = attrTemp)
+                    hasRelevantChange = true
+                }
+            }
+        }
+
+        // Cập nhật giá trị cài đặt sự cố thời gian thực (number / select)
+        if (entityId.startsWith("number.") || entityId.startsWith("select.")) {
+            val numVal = stateNum ?: stateStr.replace(Regex("[^0-9.]"), "").toDoubleOrNull()
+            if (numVal != null) {
+                if (entityId == current.leakageLimitEntityId ||
+                    ((entityId.contains("leakage") || entityId.contains("loudian")) && numVal in 10.0..100.0)) {
+                    updated = updated.copy(leakageLimitMa = numVal, leakageLimitEntityId = entityId)
+                    hasRelevantChange = true
+                } else if (entityId == current.overcurrentLimitEntityId ||
+                    (entityId.contains("current") && numVal in 1.0..100.0)) {
+                    updated = updated.copy(overcurrentLimitA = numVal, overcurrentLimitEntityId = entityId)
+                    hasRelevantChange = true
+                } else if (entityId == current.overvoltageLimitEntityId ||
+                    (entityId.contains("voltage") && numVal in 200.0..300.0)) {
+                    updated = updated.copy(overvoltageLimitV = numVal, overvoltageLimitEntityId = entityId)
+                    hasRelevantChange = true
+                } else if (entityId == current.undervoltageLimitEntityId ||
+                    (entityId.contains("undervoltage") && numVal in 100.0..220.0)) {
+                    updated = updated.copy(undervoltageLimitV = numVal, undervoltageLimitEntityId = entityId)
+                    hasRelevantChange = true
+                } else if (entityId == current.tempLimitEntityId ||
+                    ((entityId.contains("temp") || entityId.contains("temperature")) && numVal in 40.0..120.0)) {
+                    updated = updated.copy(tempLimitC = numVal, tempLimitEntityId = entityId)
                     hasRelevantChange = true
                 }
             }
