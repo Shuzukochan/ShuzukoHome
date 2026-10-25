@@ -311,12 +311,12 @@ class HomeAssistantRepositoryImpl(
         var detectedIsChildLockOn: Boolean = false
         var detectedLeakageProtEntityId: String? = null
         var detectedIsLeakageProtOn: Boolean = true
+        var detectedLeakageTripProtEntityId: String? = null
+        var detectedIsLeakageTripProtOn: Boolean = true
         var detectedBuzzerEntityId: String? = null
         var detectedIsBuzzerOn: Boolean = true
         var detectedDisplayEntityId: String? = null
         var detectedIsDisplayOn: Boolean = true
-        var detectedIndicatorLedEntityId: String? = null
-        var detectedIsIndicatorLedOn: Boolean = true
 
         var detectedLeakageLimitMa: Double? = null
         var detectedLeakageLimitEntityId: String? = null
@@ -376,13 +376,22 @@ class HomeAssistantRepositoryImpl(
                 detectedIsChildLockOn = stateStr.equals("on", true)
             }
 
-            val isLeakageProt = (entityId.contains("leakage_prot") || entityId.contains("leakage_protection") ||
-                    entityId.contains("loudianbaohu") || entityId.contains("electric_leakage_set") ||
-                    fnLower.contains("leakage protection") || fnLower.contains("bảo vệ dòng rò") || fnLower.contains("chống rò")) &&
+            val isCustomLeakageProt = (entityId.contains("leakage_protection") || entityId.contains("custom_leakage") ||
+                    entityId.contains("loudianbaohu") || fnLower.contains("leakage protection") ||
+                    fnLower == "custom leakage_protection" || fnLower.contains("chống dòng rò")) &&
+                    !entityId.contains("electric_leakage_set") && !entityId.contains("fault_setting") &&
                     entityId.startsWith("switch.")
-            if (isLeakageProt) {
+            if (isCustomLeakageProt) {
                 detectedLeakageProtEntityId = entity.optString("entity_id", "")
                 detectedIsLeakageProtOn = stateStr.equals("on", true)
+            }
+
+            val isLeakageTripProt = (entityId.contains("electric_leakage_set") || entityId.contains("leakage_set") ||
+                    (entityId.contains("fault_setting") && (entityId.contains("leakage") || entityId.contains("eakage")))) &&
+                    entityId.startsWith("switch.")
+            if (isLeakageTripProt) {
+                detectedLeakageTripProtEntityId = entity.optString("entity_id", "")
+                detectedIsLeakageTripProtOn = stateStr.equals("on", true)
             }
 
             val isOvercurrentProt = (entityId.contains("overcurrent_set") || (entityId.contains("overcurrent") && entityId.contains("set"))) &&
@@ -435,14 +444,7 @@ class HomeAssistantRepositoryImpl(
                 detectedIsDisplayOn = stateStr.equals("on", true)
             }
 
-            val isIndicator = (entityId.contains("indicator") || fnLower.contains("indicator") ||
-                    fnLower.contains("đèn báo") || fnLower.contains("chỉ thị") ||
-                    entityId.endsWith(".led") || fnLower == "led") &&
-                    (entityId.startsWith("switch.") || entityId.startsWith("light."))
-            if (isIndicator) {
-                detectedIndicatorLedEntityId = entity.optString("entity_id", "")
-                detectedIsIndicatorLedOn = stateStr.equals("on", true)
-            }
+
 
             // Quét các thực thể cài đặt lỗi và ngưỡng bảo vệ (Fault Settings: number / select / switch / sensor)
             val isFaultSettingEntity = (entityId.contains("fault") || fnLower.contains("fault") ||
@@ -456,7 +458,7 @@ class HomeAssistantRepositoryImpl(
                     entityId.contains("reclose") || fnLower.contains("đóng lại") ||
                     entityId.contains("eakage") || fnLower.contains("eakage") ||
                     entityId.contains("loudian") || entityId.contains("baohu")) &&
-                    !isChildLock && !isBuzzer && !isDisplay && !isIndicator && !isSelfTest
+                    !isChildLock && !isBuzzer && !isDisplay && !isSelfTest
 
             if (isFaultSettingEntity) {
                 val fullEid = entity.optString("entity_id", "")
@@ -553,7 +555,7 @@ class HomeAssistantRepositoryImpl(
 
             // Kiểm tra công tắc chính đóng ngắt nguồn điện (Main Breaker Switch)
             if (entityId.startsWith("switch.") || entityId.startsWith("valve.")) {
-                val isAuxBreakerSwitch = isChildLock || isBuzzer || isDisplay || isLeakageProt || isSelfTest || isIndicator ||
+                val isAuxBreakerSwitch = isChildLock || isBuzzer || isDisplay || isCustomLeakageProt || isLeakageTripProt || isSelfTest ||
                         entityId.contains("alarm") || fnLower.contains("alarm") ||
                         entityId.contains("setting") || fnLower.contains("setting")
 
@@ -871,12 +873,14 @@ class HomeAssistantRepositoryImpl(
             isChildLockOn = detectedIsChildLockOn,
             leakageProtEntityId = detectedLeakageProtEntityId,
             isLeakageProtOn = detectedIsLeakageProtOn,
+            leakageTripProtEntityId = detectedLeakageTripProtEntityId,
+            isLeakageTripProtOn = detectedIsLeakageTripProtOn,
             buzzerEntityId = detectedBuzzerEntityId,
             isBuzzerOn = detectedIsBuzzerOn,
             displayEntityId = detectedDisplayEntityId,
             isDisplayOn = detectedIsDisplayOn,
-            indicatorLedEntityId = detectedIndicatorLedEntityId,
-            isIndicatorLedOn = detectedIsIndicatorLedOn,
+            indicatorLedEntityId = null,
+            isIndicatorLedOn = false,
             leakageLimitMa = detectedLeakageLimitMa,
             leakageLimitEntityId = detectedLeakageLimitEntityId,
             overcurrentLimitA = detectedOvercurrentLimitA,
@@ -924,9 +928,9 @@ class HomeAssistantRepositoryImpl(
                 currentP.switchEntityId -> currentP.copy(isSwitchOn = turnOn)
                 currentP.childLockEntityId -> currentP.copy(isChildLockOn = turnOn)
                 currentP.leakageProtEntityId -> currentP.copy(isLeakageProtOn = turnOn)
+                currentP.leakageTripProtEntityId -> currentP.copy(isLeakageTripProtOn = turnOn)
                 currentP.buzzerEntityId -> currentP.copy(isBuzzerOn = turnOn)
                 currentP.displayEntityId -> currentP.copy(isDisplayOn = turnOn)
-                currentP.indicatorLedEntityId -> currentP.copy(isIndicatorLedOn = turnOn)
                 currentP.autoRecloseSwitchEntityId -> currentP.copy(isAutoRecloseOn = turnOn)
                 currentP.autoRecloseEntityId -> currentP.copy(isAutoRecloseOn = turnOn)
                 currentP.overcurrentProtEntityId -> currentP.copy(isOvercurrentProtOn = turnOn)
@@ -2532,10 +2536,12 @@ class HomeAssistantRepositoryImpl(
             hasRelevantChange = true
         }
 
-        val isLeakageProt = entityId.contains("leakage_prot") || entityId.contains("leakage_protection") ||
+        val isCustomLeakageProt = (entityId.contains("leakage_protection") || entityId.contains("custom_leakage") ||
                 entityId.contains("loudianbaohu") || fnLower.contains("leakage protection") ||
-                fnLower.contains("bảo vệ dòng rò") || fnLower.contains("chống rò")
-        if (isLeakageProt) {
+                fnLower == "custom leakage_protection" || fnLower.contains("chống dòng rò")) &&
+                !entityId.contains("electric_leakage_set") && !entityId.contains("fault_setting") &&
+                entityId.startsWith("switch.")
+        if (isCustomLeakageProt) {
             updated = updated.copy(
                 isLeakageProtOn = stateStr.equals("on", true),
                 leakageProtEntityId = entityId
@@ -2543,9 +2549,20 @@ class HomeAssistantRepositoryImpl(
             hasRelevantChange = true
         }
 
-        val isBuzzer = entityId.contains("buzzer") || entityId.contains("fengmingqi") ||
-                fnLower.contains("buzzer") || fnLower.contains("còi") || fnLower.contains("tiếng bíp")
-        if (isBuzzer) {
+        val isLeakageTripProt = (entityId.contains("electric_leakage_set") || entityId.contains("leakage_set") ||
+                (entityId.contains("fault_setting") && (entityId.contains("leakage") || entityId.contains("eakage")))) &&
+                entityId.startsWith("switch.")
+        if (isLeakageTripProt) {
+            updated = updated.copy(
+                isLeakageTripProtOn = stateStr.equals("on", true),
+                leakageTripProtEntityId = entityId
+            )
+            hasRelevantChange = true
+        }
+
+        val isBuzzer = entityId.contains("buzzer") || entityId.contains("beep") || entityId.contains("fengmingqi") ||
+                fnLower.contains("buzzer") || fnLower.contains("còi") || fnLower.contains("tiếng bíp") || fnLower.contains("beep")
+        if (isBuzzer && entityId.startsWith("switch.")) {
             updated = updated.copy(
                 isBuzzerOn = stateStr.equals("on", true),
                 buzzerEntityId = entityId
@@ -2555,22 +2572,10 @@ class HomeAssistantRepositoryImpl(
 
         val isDisplay = entityId.contains("display") || entityId.contains("xianshi") || entityId.contains("backlight") ||
                 fnLower.contains("display") || fnLower.contains("màn hình") || fnLower.contains("đèn nền")
-        if (isDisplay) {
+        if (isDisplay && entityId.startsWith("switch.")) {
             updated = updated.copy(
                 isDisplayOn = stateStr.equals("on", true),
                 displayEntityId = entityId
-            )
-            hasRelevantChange = true
-        }
-
-        val isIndicator = (entityId.contains("indicator") || fnLower.contains("indicator") ||
-                fnLower.contains("đèn báo") || fnLower.contains("chỉ thị") ||
-                entityId.endsWith(".led") || fnLower == "led") &&
-                (entityId.startsWith("switch.") || entityId.startsWith("light."))
-        if (isIndicator) {
-            updated = updated.copy(
-                isIndicatorLedOn = stateStr.equals("on", true),
-                indicatorLedEntityId = entityId
             )
             hasRelevantChange = true
         }
@@ -2626,7 +2631,7 @@ class HomeAssistantRepositoryImpl(
 
         // Đóng ngắt nguồn Aptomat chính (Main Breaker Switch)
         if (entityId.startsWith("switch.") || entityId.startsWith("valve.")) {
-            val isAuxBreaker = isChildLock || isBuzzer || isDisplay || isLeakageProt || isSelfTest || isIndicator || isAutoReclose ||
+            val isAuxBreaker = isChildLock || isBuzzer || isDisplay || isCustomLeakageProt || isLeakageTripProt || isSelfTest || isAutoReclose ||
                     isOvercurrentProt || isOvervoltageProt || isUndervoltageProt || isTempProt || isPowerProt ||
                     entityId.contains("alarm") || fnLower.contains("alarm") ||
                     entityId.contains("setting") || fnLower.contains("setting") ||

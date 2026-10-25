@@ -30,17 +30,20 @@ data class PowerMeterData(
     val childLockEntityId: String? = null,     // Khóa an toàn trẻ em (switch)
     val isChildLockOn: Boolean = false,
 
-    val leakageProtEntityId: String? = null,   // Bảo vệ dòng rò chống giật (switch)
+    val leakageProtEntityId: String? = null,       // Chống dòng rò phần cứng RCBO (switch.custom_leakage_protection)
     val isLeakageProtOn: Boolean = true,
 
-    val buzzerEntityId: String? = null,        // Còi cảnh báo sự cố (switch)
+    val leakageTripProtEntityId: String? = null,   // Tự ngắt sự cố dòng rò (switch.fault_setting_electric_leakage_set)
+    val isLeakageTripProtOn: Boolean = true,
+
+    val buzzerEntityId: String? = null,            // Còi cảnh báo sự cố (switch)
     val isBuzzerOn: Boolean = true,
 
-    val displayEntityId: String? = null,       // Màn hình hiển thị LCD trên thân CB (switch)
+    val displayEntityId: String? = null,           // Màn hình hiển thị LCD trên thân CB (switch)
     val isDisplayOn: Boolean = true,
 
-    val indicatorLedEntityId: String? = null,  // Đèn LED chỉ thị trạng thái (switch/light)
-    val isIndicatorLedOn: Boolean = true,
+    val indicatorLedEntityId: String? = null,      // Đèn LED chỉ thị (không khả dụng trên thiết bị)
+    val isIndicatorLedOn: Boolean = false,
 
     // Các công tắc bật/tắt từng chế độ bảo vệ sự cố (fault-setting *_set)
     val overcurrentProtEntityId: String? = null,

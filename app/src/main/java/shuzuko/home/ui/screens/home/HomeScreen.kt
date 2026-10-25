@@ -1316,17 +1316,17 @@ private fun BreakerControlsCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // 1. Bảo vệ dòng rò (RCBO)
+                // 1. Tự ngắt khi phát hiện dòng rò (fault-setting electric_leakage_set)
                 BreakerSwitchItem(
-                    title = "Bảo vệ dòng rò (RCBO)",
-                    subtitle = "Tự động ngắt điện tức thì khi rò rỉ",
+                    title = "Tự ngắt khi phát hiện dòng rò",
+                    subtitle = "Tự nhảy CB khi dòng rò vượt ngưỡng mA",
                     icon = Icons.Rounded.Shield,
                     iconTint = SuccessGreen,
-                    isChecked = powerData?.isLeakageProtOn ?: true,
-                    isLoading = togglingControlKey == "leakage_prot",
+                    isChecked = powerData?.isLeakageTripProtOn ?: true,
+                    isLoading = togglingControlKey == "leakage_trip_prot",
                     onCheckedChange = { newVal ->
-                        val eid = powerData?.leakageProtEntityId ?: "switch.fault_setting_electric_leakage_set"
-                        onToggleControl(eid, newVal, "leakage_prot")
+                        val eid = powerData?.leakageTripProtEntityId ?: "switch.fault_setting_electric_leakage_set"
+                        onToggleControl(eid, newVal, "leakage_trip_prot")
                     }
                 )
 
@@ -1389,7 +1389,7 @@ private fun BreakerControlsCard(
                 // 6. Bảo vệ công suất tải
                 BreakerSwitchItem(
                     title = "Bảo vệ công suất tải",
-                    subtitle = "Cảnh báo khi tải vượt ngưỡng Watts",
+                    subtitle = "Cảnh báo khi tải vượt ngưỡng kW",
                     icon = Icons.Rounded.FlashOn,
                     iconTint = EnergyAmber,
                     isChecked = powerData?.isPowerProtOn ?: true,
@@ -1400,7 +1400,21 @@ private fun BreakerControlsCard(
                     }
                 )
 
-                // 7. Khóa an toàn trẻ em (Child Lock)
+                // 7. Chống dòng rò phần cứng RCBO (custom leakage_protection)
+                BreakerSwitchItem(
+                    title = "Chống dòng rò phần cứng (RCBO)",
+                    subtitle = "Mô-đun cảm biến bảo vệ chống giật",
+                    icon = Icons.Rounded.Security,
+                    iconTint = CyanNeon,
+                    isChecked = powerData?.isLeakageProtOn ?: true,
+                    isLoading = togglingControlKey == "leakage_prot",
+                    onCheckedChange = { newVal ->
+                        val eid = powerData?.leakageProtEntityId ?: "switch.custom_leakage_protection"
+                        onToggleControl(eid, newVal, "leakage_prot")
+                    }
+                )
+
+                // 8. Khóa an toàn trẻ em (Child Lock)
                 BreakerSwitchItem(
                     title = "Khóa phím trẻ em (Child Lock)",
                     subtitle = "Khóa nút bấm vật lý trên thân Aptomat",
@@ -1409,12 +1423,12 @@ private fun BreakerControlsCard(
                     isChecked = powerData?.isChildLockOn ?: false,
                     isLoading = togglingControlKey == "child_lock",
                     onCheckedChange = { newVal ->
-                        val eid = powerData?.childLockEntityId ?: "switch.child_lock"
+                        val eid = powerData?.childLockEntityId ?: "switch.custom_child_lock"
                         onToggleControl(eid, newVal, "child_lock")
                     }
                 )
 
-                // 8. Còi cảnh báo sự cố (Buzzer)
+                // 9. Còi cảnh báo sự cố (Buzzer)
                 BreakerSwitchItem(
                     title = "Còi cảnh báo sự cố (Buzzer)",
                     subtitle = "Phát âm thanh bíp khi quá tải / sự cố",
@@ -1423,12 +1437,12 @@ private fun BreakerControlsCard(
                     isChecked = powerData?.isBuzzerOn ?: true,
                     isLoading = togglingControlKey == "buzzer",
                     onCheckedChange = { newVal ->
-                        val eid = powerData?.buzzerEntityId ?: "switch.beep_switch"
+                        val eid = powerData?.buzzerEntityId ?: "switch.custom_beep_switch"
                         onToggleControl(eid, newVal, "buzzer")
                     }
                 )
 
-                // 9. Màn hình hiển thị LCD trên CB (Display)
+                // 10. Màn hình hiển thị LCD trên CB (Display)
                 BreakerSwitchItem(
                     title = "Màn hình hiển thị LCD",
                     subtitle = "Bật/Tắt màn hình trên thân Aptomat",
@@ -1437,26 +1451,10 @@ private fun BreakerControlsCard(
                     isChecked = powerData?.isDisplayOn ?: true,
                     isLoading = togglingControlKey == "display",
                     onCheckedChange = { newVal ->
-                        val eid = powerData?.displayEntityId ?: "switch.display_switch"
+                        val eid = powerData?.displayEntityId ?: "switch.custom_display_switch"
                         onToggleControl(eid, newVal, "display")
                     }
                 )
-
-                // 10. Đèn LED chỉ thị (nếu có trên thiết bị)
-                if (!powerData?.indicatorLedEntityId.isNullOrBlank()) {
-                    BreakerSwitchItem(
-                        title = "Đèn LED chỉ thị",
-                        subtitle = "Đèn báo trạng thái hoạt động trên thân CB",
-                        icon = Icons.Rounded.LightMode,
-                        iconTint = EnergyAmber,
-                        isChecked = powerData?.isIndicatorLedOn ?: true,
-                        isLoading = togglingControlKey == "indicator_led",
-                        onCheckedChange = { newVal ->
-                            val eid = powerData.indicatorLedEntityId
-                            onToggleControl(eid, newVal, "indicator_led")
-                        }
-                    )
-                }
             }
         }
     }

@@ -189,12 +189,12 @@ class PreferencesManager(context: Context) {
                 isChildLockOn = json.optBoolean("isChildLockOn", false),
                 leakageProtEntityId = json.optString("leakageProtEntityId").takeIf { it.isNotBlank() },
                 isLeakageProtOn = json.optBoolean("isLeakageProtOn", true),
+                leakageTripProtEntityId = json.optString("leakageTripProtEntityId").takeIf { it.isNotBlank() },
+                isLeakageTripProtOn = json.optBoolean("isLeakageTripProtOn", true),
                 buzzerEntityId = json.optString("buzzerEntityId").takeIf { it.isNotBlank() },
                 isBuzzerOn = json.optBoolean("isBuzzerOn", true),
                 displayEntityId = json.optString("displayEntityId").takeIf { it.isNotBlank() },
                 isDisplayOn = json.optBoolean("isDisplayOn", true),
-                indicatorLedEntityId = json.optString("indicatorLedEntityId").takeIf { it.isNotBlank() },
-                isIndicatorLedOn = json.optBoolean("isIndicatorLedOn", true),
                 frequencyHz = if (json.has("frequencyHz")) json.optDouble("frequencyHz") else null,
                 leakageLimitMa = if (json.has("leakageLimitMa")) json.optDouble("leakageLimitMa") else null,
                 leakageLimitEntityId = json.optString("leakageLimitEntityId").takeIf { it.isNotBlank() },
@@ -262,12 +262,12 @@ class PreferencesManager(context: Context) {
                 put("isChildLockOn", data.isChildLockOn)
                 data.leakageProtEntityId?.let { put("leakageProtEntityId", it) }
                 put("isLeakageProtOn", data.isLeakageProtOn)
+                data.leakageTripProtEntityId?.let { put("leakageTripProtEntityId", it) }
+                put("isLeakageTripProtOn", data.isLeakageTripProtOn)
                 data.buzzerEntityId?.let { put("buzzerEntityId", it) }
                 put("isBuzzerOn", data.isBuzzerOn)
                 data.displayEntityId?.let { put("displayEntityId", it) }
                 put("isDisplayOn", data.isDisplayOn)
-                data.indicatorLedEntityId?.let { put("indicatorLedEntityId", it) }
-                put("isIndicatorLedOn", data.isIndicatorLedOn)
                 data.leakageLimitMa?.let { put("leakageLimitMa", it) }
                 data.leakageLimitEntityId?.let { put("leakageLimitEntityId", it) }
                 data.overcurrentLimitA?.let { put("overcurrentLimitA", it) }
