@@ -213,6 +213,7 @@ class PreferencesManager(context: Context) {
                 autoRecloseTimes = if (json.has("autoRecloseTimes")) json.optInt("autoRecloseTimes") else null,
                 autoRecloseEntityId = json.optString("autoRecloseEntityId").takeIf { it.isNotBlank() },
                 isAutoRecloseOn = if (json.has("isAutoRecloseOn")) json.optBoolean("isAutoRecloseOn") else null,
+                autoRecloseSwitchEntityId = json.optString("autoRecloseSwitchEntityId").takeIf { it.isNotBlank() },
                 lastFaultReason = json.optString("lastFaultReason").takeIf { it.isNotBlank() },
                 lastFaultEntityId = json.optString("lastFaultEntityId").takeIf { it.isNotBlank() }
             )
@@ -274,6 +275,7 @@ class PreferencesManager(context: Context) {
                 data.autoRecloseTimes?.let { put("autoRecloseTimes", it) }
                 data.autoRecloseEntityId?.let { put("autoRecloseEntityId", it) }
                 data.isAutoRecloseOn?.let { put("isAutoRecloseOn", it) }
+                data.autoRecloseSwitchEntityId?.let { put("autoRecloseSwitchEntityId", it) }
                 data.lastFaultReason?.let { put("lastFaultReason", it) }
                 data.lastFaultEntityId?.let { put("lastFaultEntityId", it) }
             }

@@ -638,15 +638,19 @@ private fun EnergyMeterHeroCard(
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Công Suất Tiêu Thụ Toàn Nhà",
+                        text = "Công Suất Tiêu Thụ",
                         color = textPrimary,
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Giám sát & đóng ngắt nguồn điện an toàn",
+                        text = "Aptomat tổng",
                         color = textSecondary,
-                        fontSize = 11.sp
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -1012,13 +1016,13 @@ private fun ElectricalParametersCard(
                     badgeColor = ElectricBlue
                 )
 
-                val volt = powerData?.voltage ?: 220.0
+                val volt = powerData?.voltage
                 ParameterItemBox(
                     modifier = Modifier.weight(1f),
                     title = "Điện áp",
-                    value = String.format(java.util.Locale.US, "%.1f V", volt),
-                    badge = if (volt in 198.0..242.0) "Chuẩn 220V" else if (volt < 198.0) "Điện yếu" else "Quá áp",
-                    badgeColor = if (volt in 198.0..242.0) SuccessGreen else EnergyAmber
+                    value = if (volt != null && volt > 0) String.format(java.util.Locale.US, "%.1f V", volt) else "-- V",
+                    badge = if (volt != null && volt in 198.0..242.0) "Chuẩn 220V" else if (volt != null && volt < 198.0) "Điện yếu" else if (volt != null) "Quá áp" else "Chờ cập nhật",
+                    badgeColor = if (volt != null && volt in 198.0..242.0) SuccessGreen else EnergyAmber
                 )
             }
 
@@ -1048,28 +1052,33 @@ private fun ElectricalParametersCard(
                 )
             }
 
-            // Hàng 3: Hệ số công suất cosφ & Tần số Hz
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val pf = powerData?.powerFactor ?: 0.98
-                ParameterItemBox(
-                    modifier = Modifier.weight(1f),
-                    title = "Hệ số công suất",
-                    value = String.format(java.util.Locale.US, "%.2f", pf),
-                    badge = if (pf >= 0.90) "Tối ưu cosφ" else "Bình thường",
-                    badgeColor = CyanNeon
-                )
-
-                val freq = powerData?.frequencyHz ?: 50.0
-                ParameterItemBox(
-                    modifier = Modifier.weight(1f),
-                    title = "Tần số lưới",
-                    value = String.format(java.util.Locale.US, "%.1f Hz", freq),
-                    badge = "Chuẩn 50Hz",
-                    badgeColor = textSecondary
-                )
+            // Hàng 3: Hệ số công suất cosφ & Tần số Hz (Chỉ hiển thị khi đồng hồ thực sự đo đạc và báo về)
+            val pf = powerData?.powerFactor
+            val freq = powerData?.frequencyHz
+            if (pf != null || freq != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (pf != null) {
+                        ParameterItemBox(
+                            modifier = Modifier.weight(1f),
+                            title = "Hệ số công suất",
+                            value = String.format(java.util.Locale.US, "%.2f", pf),
+                            badge = if (pf >= 0.90) "Tối ưu cosφ" else "Bình thường",
+                            badgeColor = CyanNeon
+                        )
+                    }
+                    if (freq != null) {
+                        ParameterItemBox(
+                            modifier = Modifier.weight(1f),
+                            title = "Tần số lưới",
+                            value = String.format(java.util.Locale.US, "%.1f Hz", freq),
+                            badge = "Chuẩn 50Hz",
+                            badgeColor = textSecondary
+                        )
+                    }
+                }
             }
 
             // Footer: Trạng thái an toàn thiết bị & Thời gian cập nhật
@@ -1338,6 +1347,22 @@ private fun BreakerControlsCard(
                     }
                 )
 
+                // 2. Tự động đóng lại (Auto Reclose)
+                BreakerSwitchItem(
+                    title = "Tự động đóng lại (Auto Reclose)",
+                    subtitle = "Tự cấp lại điện sau khi đã xử lý an toàn sự cố",
+                    icon = Icons.Rounded.Sync,
+                    iconTint = CyanNeon,
+                    isChecked = powerData?.isAutoRecloseOn ?: true,
+                    isLoading = togglingControlKey == "auto_reclose",
+                    onCheckedChange = { newVal ->
+                        val eid = powerData?.autoRecloseSwitchEntityId
+                            ?: powerData?.autoRecloseEntityId
+                            ?: "switch.auto_reclose"
+                        onToggleControl(eid, newVal, "auto_reclose")
+                    }
+                )
+
                 // 2. Khóa an toàn trẻ em (Child Lock)
                 BreakerSwitchItem(
                     title = "Khóa phím trẻ em (Child Lock)",
@@ -1548,19 +1573,20 @@ private fun FaultSettingsCard(
                 }
             }
 
-            // Hàng 4 thẻ ngưỡng chính (Chạm vào để chỉnh sửa)
+            // 3 Hàng cài đặt ngưỡng bảo vệ (2 thẻ mỗi hàng, chạm vào để tùy chỉnh số)
+            // Hàng 1: Dòng rò ngắt (mA) & Quá dòng tải (A)
+            val leakageLimit = powerData?.leakageLimitMa ?: 30.0
+            val overcurrent = powerData?.overcurrentLimitA ?: 63.0
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // 1. Dòng rò ngắt (mA)
-                val leakageLimit = powerData?.leakageLimitMa ?: 30.0
                 FaultSettingItemBox(
                     modifier = Modifier.weight(1f),
-                    title = "Dòng rò ngắt",
+                    title = "Dòng rò ngắt (RCBO)",
                     value = "${leakageLimit.toInt()} mA",
                     valueColor = SuccessGreen,
-                    subtext = "Chống giật",
+                    subtext = "Bảo vệ chống giật",
                     onClick = {
                         onEditSetting(
                             FaultSettingEditTarget(
@@ -1576,14 +1602,12 @@ private fun FaultSettingsCard(
                     }
                 )
 
-                // 2. Quá dòng tải (A)
-                val overcurrent = powerData?.overcurrentLimitA ?: 63.0
                 FaultSettingItemBox(
                     modifier = Modifier.weight(1f),
                     title = "Quá dòng tải",
                     value = "${overcurrent.toInt()} A",
                     valueColor = ElectricBlue,
-                    subtext = "Ngắt quá tải",
+                    subtext = "Tự ngắt khi quá tải",
                     onClick = {
                         onEditSetting(
                             FaultSettingEditTarget(
@@ -1598,15 +1622,21 @@ private fun FaultSettingsCard(
                         )
                     }
                 )
+            }
 
-                // 3. Quá áp bảo vệ (V)
-                val overvoltage = powerData?.overvoltageLimitV ?: 275.0
+            // Hàng 2: Quá áp ngắt (V) & Thấp áp ngắt (V)
+            val overvoltage = powerData?.overvoltageLimitV ?: 275.0
+            val undervoltage = powerData?.undervoltageLimitV ?: 165.0
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 FaultSettingItemBox(
                     modifier = Modifier.weight(1f),
                     title = "Quá áp ngắt",
                     value = "${overvoltage.toInt()} V",
                     valueColor = CyanNeon,
-                    subtext = "Bảo vệ quá áp",
+                    subtext = "Bảo vệ điện áp cao",
                     onClick = {
                         onEditSetting(
                             FaultSettingEditTarget(
@@ -1622,46 +1652,12 @@ private fun FaultSettingsCard(
                     }
                 )
 
-                // 4. Nhiệt độ ngắt (°C)
-                val tempLimit = powerData?.tempLimitC ?: 70.0
-                FaultSettingItemBox(
-                    modifier = Modifier.weight(1f),
-                    title = "Nhiệt độ ngắt",
-                    value = "${tempLimit.toInt()} °C",
-                    valueColor = EnergyAmber,
-                    subtext = "Chống cháy nổ",
-                    onClick = {
-                        onEditSetting(
-                            FaultSettingEditTarget(
-                                title = "Ngưỡng ngắt nhiệt độ",
-                                entityId = powerData?.tempLimitEntityId,
-                                currentValue = tempLimit,
-                                unit = "°C",
-                                min = 50.0,
-                                max = 85.0,
-                                step = 1.0
-                            )
-                        )
-                    }
-                )
-            }
-
-            // Hàng thông số bổ sung (Thấp áp & Tự động đóng lại)
-            val undervoltage = powerData?.undervoltageLimitV ?: 165.0
-            val recloseSec = powerData?.recloseDelaySeconds ?: 30.0
-            val recloseTimes = powerData?.autoRecloseTimes ?: 3
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                // Thấp áp
                 FaultSettingItemBox(
                     modifier = Modifier.weight(1f),
                     title = "Thấp áp ngắt",
                     value = "${undervoltage.toInt()} V",
                     valueColor = CyanAccent,
-                    subtext = "Chống sụt áp",
+                    subtext = "Chống sụt nguồn",
                     onClick = {
                         onEditSetting(
                             FaultSettingEditTarget(
@@ -1676,14 +1672,43 @@ private fun FaultSettingsCard(
                         )
                     }
                 )
+            }
 
-                // Trễ tự đóng lại
+            // Hàng 3: Nhiệt độ ngắt (°C) & Thời gian trễ tự đóng lại (giây)
+            val tempLimit = powerData?.tempLimitC ?: 70.0
+            val recloseSec = powerData?.recloseDelaySeconds ?: 30.0
+            val recloseTimes = powerData?.autoRecloseTimes ?: 3
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 FaultSettingItemBox(
                     modifier = Modifier.weight(1f),
-                    title = "Trễ tự đóng",
+                    title = "Nhiệt độ ngắt",
+                    value = "${tempLimit.toInt()} °C",
+                    valueColor = EnergyAmber,
+                    subtext = "Chống cháy nổ nhiệt",
+                    onClick = {
+                        onEditSetting(
+                            FaultSettingEditTarget(
+                                title = "Ngưỡng ngắt nhiệt độ",
+                                entityId = powerData?.tempLimitEntityId,
+                                currentValue = tempLimit,
+                                unit = "°C",
+                                min = 50.0,
+                                max = 85.0,
+                                step = 1.0
+                            )
+                        )
+                    }
+                )
+
+                FaultSettingItemBox(
+                    modifier = Modifier.weight(1f),
+                    title = "Trễ tự đóng lại",
                     value = "${recloseSec.toInt()}s",
                     valueColor = textPrimary,
-                    subtext = "$recloseTimes lần thử",
+                    subtext = "Thử lại $recloseTimes lần",
                     onClick = {
                         onEditSetting(
                             FaultSettingEditTarget(
@@ -1698,95 +1723,6 @@ private fun FaultSettingsCard(
                         )
                     }
                 )
-            }
-
-            // Danh sách các entity Fault Setting bổ sung tìm thấy trên HA (nếu có)
-            val customSettings = powerData?.customFaultSettings.orEmpty()
-            if (customSettings.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Các mục cài đặt lỗi khác phát hiện từ Home Assistant:",
-                    color = textSecondary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    customSettings.take(6).forEach { setting ->
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    if (setting.domain == "select") {
-                                        onEditSetting(
-                                            FaultSettingEditTarget(
-                                                title = setting.name,
-                                                entityId = setting.entityId,
-                                                currentValue = 0.0,
-                                                unit = "",
-                                                min = 0.0,
-                                                max = 0.0,
-                                                isSelect = true,
-                                                options = setting.options,
-                                                currentOption = setting.state
-                                            )
-                                        )
-                                    } else if (setting.domain == "number") {
-                                        onEditSetting(
-                                            FaultSettingEditTarget(
-                                                title = setting.name,
-                                                entityId = setting.entityId,
-                                                currentValue = setting.numValue ?: 0.0,
-                                                unit = setting.unit,
-                                                min = setting.min,
-                                                max = setting.max,
-                                                step = setting.step
-                                            )
-                                        )
-                                    }
-                                },
-                            color = subCardColor,
-                            shape = RoundedCornerShape(10.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, subBorder)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 7.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = setting.name,
-                                    color = textPrimary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = "${setting.state} ${setting.unit}".trim(),
-                                        color = CyanNeon,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Icon(
-                                        imageVector = Icons.Rounded.Edit,
-                                        contentDescription = null,
-                                        tint = textSecondary,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
             }
 
             // Ghi chú sự cố gần nhất
@@ -1844,24 +1780,37 @@ private fun FaultSettingItemBox(
         border = androidx.compose.foundation.BorderStroke(1.dp, subBorder)
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
         ) {
-            Text(text = title, color = textSecondary, fontSize = 9.5.sp, maxLines = 1)
+            Text(
+                text = title,
+                color = textSecondary,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = value,
                 color = valueColor,
-                fontSize = 13.5.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(text = subtext, color = textSecondary, fontSize = 8.5.sp, modifier = Modifier.weight(1f))
+                Text(
+                    text = subtext,
+                    color = textSecondary,
+                    fontSize = 9.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
                 Icon(
                     imageVector = Icons.Rounded.Edit,
                     contentDescription = null,
                     tint = textSecondary.copy(alpha = 0.6f),
-                    modifier = Modifier.size(10.dp)
+                    modifier = Modifier.size(12.dp)
                 )
             }
         }

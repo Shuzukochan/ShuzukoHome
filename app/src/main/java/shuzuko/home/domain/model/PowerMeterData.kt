@@ -60,6 +60,7 @@ data class PowerMeterData(
     val autoRecloseTimes: Int? = null,         // Số lần tự đóng lại sau sự cố
     val autoRecloseEntityId: String? = null,
     val isAutoRecloseOn: Boolean? = null,      // Bật/tắt tự động đóng lại
+    val autoRecloseSwitchEntityId: String? = null,
     val lastFaultReason: String? = null,       // Nguyên nhân ngắt sự cố gần nhất
     val lastFaultEntityId: String? = null,
 

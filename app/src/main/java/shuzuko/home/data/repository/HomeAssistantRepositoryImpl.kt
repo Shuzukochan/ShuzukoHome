@@ -335,6 +335,7 @@ class HomeAssistantRepositoryImpl(
         var detectedAutoRecloseTimes: Int? = null
         var detectedAutoRecloseEntityId: String? = null
         var detectedIsAutoRecloseOn: Boolean? = null
+        var detectedAutoRecloseSwitchEntityId: String? = null
         var detectedLastFaultReason: String? = null
         var detectedLastFaultEntityId: String? = null
         val detectedCustomFaultSettings = mutableListOf<shuzuko.home.domain.model.HaFaultSetting>()
@@ -475,6 +476,7 @@ class HomeAssistantRepositoryImpl(
 
                 if (entityId.contains("reclose") && domain == "switch") {
                     detectedIsAutoRecloseOn = stateStr.equals("on", true)
+                    detectedAutoRecloseSwitchEntityId = fullEid
                 }
                 if (entityId.contains("fault_record") || entityId.contains("fault_reason") || entityId.contains("last_fault") || entityId.contains("trip_reason")) {
                     detectedLastFaultReason = stateStr
@@ -832,6 +834,7 @@ class HomeAssistantRepositoryImpl(
             autoRecloseTimes = detectedAutoRecloseTimes,
             autoRecloseEntityId = detectedAutoRecloseEntityId,
             isAutoRecloseOn = detectedIsAutoRecloseOn,
+            autoRecloseSwitchEntityId = detectedAutoRecloseSwitchEntityId,
             lastFaultReason = detectedLastFaultReason,
             lastFaultEntityId = detectedLastFaultEntityId,
             customFaultSettings = detectedCustomFaultSettings
@@ -854,6 +857,8 @@ class HomeAssistantRepositoryImpl(
                 currentP.buzzerEntityId -> currentP.copy(isBuzzerOn = turnOn)
                 currentP.displayEntityId -> currentP.copy(isDisplayOn = turnOn)
                 currentP.indicatorLedEntityId -> currentP.copy(isIndicatorLedOn = turnOn)
+                currentP.autoRecloseSwitchEntityId -> currentP.copy(isAutoRecloseOn = turnOn)
+                currentP.autoRecloseEntityId -> currentP.copy(isAutoRecloseOn = turnOn)
                 else -> currentP
             }
             _powerMeterDataFlow.value = updated
@@ -2503,9 +2508,20 @@ class HomeAssistantRepositoryImpl(
             hasRelevantChange = true
         }
 
+        val isAutoReclose = (entityId.contains("auto_reclose") || entityId.contains("reclose") ||
+                fnLower.contains("tự động đóng") || fnLower.contains("tự đóng")) &&
+                entityId.startsWith("switch.")
+        if (isAutoReclose) {
+            updated = updated.copy(
+                isAutoRecloseOn = stateStr.equals("on", true),
+                autoRecloseSwitchEntityId = entityId
+            )
+            hasRelevantChange = true
+        }
+
         // Đóng ngắt nguồn Aptomat chính (Main Breaker Switch)
         if (entityId.startsWith("switch.") || entityId.startsWith("valve.")) {
-            val isAuxBreaker = isChildLock || isBuzzer || isDisplay || isLeakageProt || isSelfTest || isIndicator ||
+            val isAuxBreaker = isChildLock || isBuzzer || isDisplay || isLeakageProt || isSelfTest || isIndicator || isAutoReclose ||
                     entityId.contains("alarm") || fnLower.contains("alarm") ||
                     entityId.contains("setting") || fnLower.contains("setting")
 
