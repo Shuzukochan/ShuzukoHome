@@ -146,25 +146,32 @@ fun EnergyChartDialog(
                             Text(
                                 text = "Biểu Đồ Tiêu Thụ Điện",
                                 color = textPrimary,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.ExtraBold
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Số liệu thực tế từ Home Assistant",
+                                text = "Dữ liệu từ Home Assistant",
                                 color = textSecondary,
-                                fontSize = 11.sp
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = ElectricBlue.copy(alpha = 0.12f),
+                            color = ElectricBlue.copy(alpha = 0.14f),
                             modifier = Modifier.clickable { onSyncHistory() }
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
@@ -177,20 +184,19 @@ fun EnergyChartDialog(
                                 Text(
                                     text = "Đồng bộ",
                                     color = ElectricBlue,
-                                    fontSize = 11.sp,
+                                    fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
                         }
 
-                        Spacer(modifier = Modifier.width(6.dp))
-
-                        IconButton(
-                            onClick = onDismiss,
+                        Box(
                             modifier = Modifier
                                 .size(32.dp)
                                 .clip(CircleShape)
-                                .background(cardColor.copy(alpha = 0.6f))
+                                .background(cardColor.copy(alpha = 0.8f))
+                                .clickable { onDismiss() },
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
@@ -357,9 +363,36 @@ private fun DailyChartContent(
         return
     }
 
+    val todayZoneId = remember {
+        try {
+            java.time.ZoneId.systemDefault()
+        } catch (_: Exception) {
+            java.time.ZoneId.of("Asia/Ho_Chi_Minh")
+        }
+    }
+    val todayDateStr = remember { java.time.LocalDate.now(todayZoneId).toString() }
+    val yesterdayDateStr = remember { java.time.LocalDate.now(todayZoneId).minusDays(1).toString() }
+
+    val liveTodayKwh = powerData?.todayKwh ?: 0.0
+
+    // Đồng bộ giá trị Hôm nay giữa lịch sử và cảm biến realtime
+    val normalizedHistory = remember(dailyHistory, liveTodayKwh) {
+        dailyHistory.map { rec ->
+            val isToday = rec.date == todayDateStr || rec.dayLabel == "Hôm nay"
+            if (isToday && liveTodayKwh > 0.0) {
+                val effectiveKwh = maxOf(rec.kwhUsed, liveTodayKwh)
+                rec.copy(
+                    kwhUsed = effectiveKwh,
+                    endKwh = effectiveKwh,
+                    costVnd = (effectiveKwh * 3800L).toLong()
+                )
+            } else rec
+        }
+    }
+
     // Lấy 7 ngày gần nhất và đảo ngược để biểu đồ chạy từ quá khứ (trái) -> Hôm nay (phải)
-    val chartItems = remember(dailyHistory) {
-        dailyHistory.take(7).reversed()
+    val chartItems = remember(normalizedHistory) {
+        normalizedHistory.take(7).reversed()
     }
     var selectedRecord by remember(chartItems) {
         mutableStateOf(chartItems.lastOrNull())
@@ -392,8 +425,9 @@ private fun DailyChartContent(
                 ) {
                     Column(modifier = Modifier.padding(8.dp)) {
                         Text(text = "Hôm nay", color = textSecondary, fontSize = 10.sp)
+                        val displayTodayKwh = chartItems.lastOrNull()?.kwhUsed ?: liveTodayKwh
                         Text(
-                            text = String.format("%.2f kWh", powerData?.todayKwh ?: 0.0),
+                            text = String.format(java.util.Locale.US, "%.2f kWh", displayTodayKwh),
                             color = CyanNeon,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.ExtraBold
@@ -411,7 +445,7 @@ private fun DailyChartContent(
                     Column(modifier = Modifier.padding(8.dp)) {
                         Text(text = "Trung bình", color = textSecondary, fontSize = 10.sp)
                         Text(
-                            text = String.format("%.2f kWh", avgUsage),
+                            text = String.format(java.util.Locale.US, "%.2f kWh", avgUsage),
                             color = textPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.ExtraBold
@@ -429,7 +463,7 @@ private fun DailyChartContent(
                     Column(modifier = Modifier.padding(8.dp)) {
                         Text(text = "Cao nhất", color = textSecondary, fontSize = 10.sp)
                         Text(
-                            text = String.format("%.2f kWh", maxUsage),
+                            text = String.format(java.util.Locale.US, "%.2f kWh", maxUsage),
                             color = EnergyAmber,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.ExtraBold
@@ -476,77 +510,107 @@ private fun DailyChartContent(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(130.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
+                            .height(165.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.Bottom
                     ) {
                         chartItems.forEach { record ->
                             val isSelected = selectedRecord?.date == record.date
                             val isNonZero = record.kwhUsed > 0.01
-                            val ratio = if (isNonZero) (record.kwhUsed / maxUsage).toFloat().coerceIn(0.12f, 1.0f) else 0f
-                            val barHeightDp = if (isNonZero) (ratio * 78).dp + 8.dp else 6.dp
+                            val isToday = record.date == todayDateStr || record.dayLabel == "Hôm nay"
+                            val isYesterday = record.date == yesterdayDateStr || record.dayLabel == "Hôm qua"
+
+                            val ratio = if (isNonZero) (record.kwhUsed / maxUsage).toFloat().coerceIn(0.06f, 1.0f) else 0f
+
+                            val labelText = when {
+                                isToday -> "H.nay"
+                                isYesterday -> "H.qua"
+                                else -> {
+                                    try {
+                                        val parts = record.date.split("-")
+                                        if (parts.size == 3) "${parts[2]}/${parts[1]}" else record.dayLabel
+                                    } catch (_: Exception) {
+                                        record.dayLabel
+                                    }
+                                }
+                            }
 
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Bottom,
+                                verticalArrangement = Arrangement.SpaceBetween,
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(10.dp))
                                     .clickable { selectedRecord = record }
-                                    .padding(horizontal = 2.dp)
+                                    .padding(horizontal = 2.dp, vertical = 2.dp)
                             ) {
-                                // Số kWh trên đỉnh cột
+                                // 1. Số kWh trên đỉnh cột
                                 Text(
                                     text = String.format(java.util.Locale.US, "%.1f", record.kwhUsed),
-                                    color = if (isSelected) EnergyAmber else if (isNonZero) textPrimary else textSecondary.copy(alpha = 0.6f),
-                                    fontSize = 9.sp,
+                                    color = if (isSelected) EnergyAmber else if (isNonZero) textPrimary else textSecondary.copy(alpha = 0.5f),
+                                    fontSize = 10.sp,
                                     fontWeight = if (isSelected || isNonZero) FontWeight.Bold else FontWeight.Normal,
                                     maxLines = 1
                                 )
+
                                 Spacer(modifier = Modifier.height(4.dp))
 
-                                // Cột Bar Gradient
+                                // 2. Khu vực cột Bar
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth(if (isSelected) 0.85f else 0.7f)
-                                        .height(barHeightDp)
-                                        .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 2.dp, bottomEnd = 2.dp))
-                                        .background(
-                                            if (isSelected) {
-                                                Brush.verticalGradient(listOf(EnergyAmber, Color(0xFFF97316)))
-                                            } else if (isNonZero) {
-                                                Brush.verticalGradient(listOf(CyanNeon, ElectricBlue))
-                                            } else {
-                                                Brush.verticalGradient(
-                                                    listOf(
-                                                        cardColor.copy(alpha = 0.9f),
-                                                        textSecondary.copy(alpha = 0.25f)
+                                        .weight(1f)
+                                        .fillMaxWidth(),
+                                    contentAlignment = Alignment.BottomCenter
+                                ) {
+                                    // Track nền mờ tham chiếu
+                                    Box(
+                                        modifier = Modifier
+                                            .width(16.dp)
+                                            .fillMaxHeight()
+                                            .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
+                                            .background(cardColor.copy(alpha = 0.35f))
+                                    )
+
+                                    // Bar chính
+                                    Box(
+                                        modifier = Modifier
+                                            .width(if (isSelected) 18.dp else 16.dp)
+                                            .fillMaxHeight(ratio)
+                                            .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
+                                            .background(
+                                                if (isSelected) {
+                                                    Brush.verticalGradient(listOf(EnergyAmber, Color(0xFFF97316)))
+                                                } else if (isNonZero) {
+                                                    Brush.verticalGradient(listOf(CyanNeon, ElectricBlue))
+                                                } else {
+                                                    Brush.verticalGradient(
+                                                        listOf(
+                                                            cardColor.copy(alpha = 0.9f),
+                                                            textSecondary.copy(alpha = 0.25f)
+                                                        )
                                                     )
-                                                )
-                                            }
-                                        )
-                                        .then(
-                                            if (isSelected) {
-                                                Modifier.border(1.dp, Color.White.copy(alpha = 0.6f), RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                                            } else Modifier
-                                        )
-                                )
+                                                }
+                                            )
+                                            .then(
+                                                if (isSelected) {
+                                                    Modifier.border(1.5.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
+                                                } else Modifier
+                                            )
+                                    )
+                                }
 
                                 Spacer(modifier = Modifier.height(6.dp))
 
-                                // Nhãn ngày ở đáy
+                                // 3. Nhãn ngày dưới chân cột
                                 Text(
-                                    text = when (record.dayLabel) {
-                                        "Hôm nay" -> "H.nay"
-                                        "Hôm qua" -> "H.qua"
-                                        else -> record.dayLabel
-                                    },
+                                    text = labelText,
                                     color = if (isSelected) textPrimary else textSecondary,
-                                    fontSize = 9.5.sp,
+                                    fontSize = 9.sp,
                                     fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
+                                    textAlign = TextAlign.Center,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    softWrap = false
                                 )
                             }
                         }
@@ -593,7 +657,7 @@ private fun DailyChartContent(
                                 )
                             }
                             Text(
-                                text = String.format("%.2f kWh", current.kwhUsed),
+                                text = String.format(java.util.Locale.US, "%.2f kWh", current.kwhUsed),
                                 color = CyanNeon,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.ExtraBold
@@ -609,18 +673,16 @@ private fun DailyChartContent(
                         ) {
                             Text(
                                 text = if (current.startKwh > 0 && current.endKwh > 0 && current.startKwh != current.endKwh) {
-                                    "Chỉ số: ${String.format(java.util.Locale.US, "%.2f", current.startKwh)} → ${String.format(java.util.Locale.US, "%.2f", current.endKwh)}"
-                                } else if (current.endKwh > 0) {
-                                    "Tiêu thụ: 0.00 → ${String.format(java.util.Locale.US, "%.2f", current.endKwh)} kWh"
+                                    "Chỉ số: ${String.format(java.util.Locale.US, "%.2f", current.startKwh)} → ${String.format(java.util.Locale.US, "%.2f", current.endKwh)} kWh"
                                 } else {
-                                    "Cảm biến: Điện hôm nay (Home Assistant)"
+                                    "Điện năng tiêu thụ: ${String.format(java.util.Locale.US, "%.2f", current.kwhUsed)} kWh"
                                 },
                                 color = textSecondary,
-                                fontSize = 11.sp
+                                fontSize = 11.5.sp
                             )
                             if (current.costVnd > 0) {
                                 Text(
-                                    text = "Tiền điện: ~" + String.format("%,d đ", current.costVnd),
+                                    text = "Tiền điện: ~" + String.format(java.util.Locale.US, "%,d đ", current.costVnd),
                                     color = SuccessGreen,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold
@@ -643,7 +705,7 @@ private fun DailyChartContent(
             )
         }
 
-        items(dailyHistory) { item ->
+        items(normalizedHistory) { item ->
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -681,14 +743,14 @@ private fun DailyChartContent(
 
                     Column(horizontalAlignment = Alignment.End) {
                         Text(
-                            text = String.format("%.2f kWh", item.kwhUsed),
+                            text = String.format(java.util.Locale.US, "%.2f kWh", item.kwhUsed),
                             color = CyanNeon,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
                         )
                         if (item.costVnd > 0) {
                             Text(
-                                text = String.format("%,d đ", item.costVnd),
+                                text = String.format(java.util.Locale.US, "%,d đ", item.costVnd),
                                 color = SuccessGreen,
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.SemiBold

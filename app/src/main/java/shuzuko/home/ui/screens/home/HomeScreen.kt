@@ -1748,7 +1748,7 @@ private fun FaultSettingsCard(
                 FaultSettingItemBox(
                     modifier = Modifier.weight(1f),
                     title = "Công suất cảnh báo",
-                    value = if (powerLimit >= 1000.0) String.format(java.util.Locale.US, "%.1f kW", powerLimit / 1000.0) else "${powerLimit.toInt()} W",
+                    value = if (powerLimit % 1.0 == 0.0) "${powerLimit.toInt()} kW" else String.format(java.util.Locale.US, "%.1f kW", powerLimit),
                     valueColor = EnergyAmber,
                     subtext = "Bảo vệ công suất tải",
                     onClick = {
@@ -1757,10 +1757,10 @@ private fun FaultSettingsCard(
                                 title = "Ngưỡng công suất cảnh báo",
                                 entityId = powerData?.powerLimitEntityId ?: "number.fault_setting_electric_alarm",
                                 currentValue = powerLimit,
-                                unit = "W",
-                                min = 5.0,
-                                max = 10000.0,
-                                step = 5.0
+                                unit = "kW",
+                                min = 1.0,
+                                max = 50.0,
+                                step = 1.0
                             )
                         )
                     }
