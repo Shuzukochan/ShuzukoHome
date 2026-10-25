@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -52,9 +53,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,11 +73,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import shuzuko.home.ShuzukoApplication
 import shuzuko.home.domain.model.AppThemeMode
+import shuzuko.home.domain.model.ElectricityPricingConfig
+import shuzuko.home.domain.model.ElectricityPricingMode
 import shuzuko.home.domain.model.HomeAssistantConfig
 import shuzuko.home.domain.model.User
 import shuzuko.home.ui.theme.CyanNeon
@@ -98,6 +104,9 @@ fun SettingsScreen(
     var showHaConfigDialog by remember { mutableStateOf(false) }
     var showDisconnectHaDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
+    var showElectricityPriceDialog by remember { mutableStateOf(false) }
+
+    val electricPricingConfig by ShuzukoApplication.instance.preferencesManager.electricPricingFlow.collectAsState()
 
     val bgColor = MaterialTheme.colorScheme.background
     val surfaceColor = MaterialTheme.colorScheme.surfaceVariant
@@ -182,7 +191,25 @@ fun SettingsScreen(
                 )
             }
 
-            // 4. Account Actions / Logout
+            // 4. Cài Đặt Giá Tiền Điện
+            item {
+                SectionHeader(
+                    icon = Icons.AutoMirrored.Rounded.ReceiptLong,
+                    title = "Biểu Phí & Giá Điện",
+                    textPrimary = textPrimary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                ElectricityPriceSettingCard(
+                    currentConfig = electricPricingConfig,
+                    onClick = { showElectricityPriceDialog = true },
+                    surfaceColor = surfaceColor,
+                    borderColor = borderColor,
+                    textPrimary = textPrimary,
+                    textSecondary = textSecondary
+                )
+            }
+
+            // 5. Account Actions / Logout
             item {
                 SectionHeader(
                     icon = Icons.Rounded.Shield,
@@ -371,6 +398,24 @@ fun SettingsScreen(
             },
             containerColor = surfaceColor,
             shape = RoundedCornerShape(20.dp)
+        )
+    }
+
+    // Dialog cài đặt Cách tính tiền điện
+    if (showElectricityPriceDialog) {
+        ElectricityPriceDialog(
+            currentConfig = electricPricingConfig,
+            onSave = { newConfig ->
+                scope.launch {
+                    haRepo.updateElectricityPricing(newConfig)
+                }
+                showElectricityPriceDialog = false
+            },
+            onDismiss = { showElectricityPriceDialog = false },
+            surfaceColor = surfaceColor,
+            borderColor = borderColor,
+            textPrimary = textPrimary,
+            textSecondary = textSecondary
         )
     }
 }
@@ -1171,5 +1216,385 @@ private fun HaConfigDialog(
         dismissButton = {},
         containerColor = surfaceColor,
         shape = RoundedCornerShape(24.dp)
+    )
+}
+
+/**
+ * Thẻ hiển thị cài đặt giá tiền điện hiện tại
+ */
+@Composable
+private fun ElectricityPriceSettingCard(
+    currentConfig: ElectricityPricingConfig,
+    onClick: () -> Unit,
+    surfaceColor: Color,
+    borderColor: Color,
+    textPrimary: Color,
+    textSecondary: Color
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick)
+            .border(1.dp, borderColor, RoundedCornerShape(20.dp)),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = surfaceColor)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(EnergyAmber.copy(alpha = 0.15f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ReceiptLong,
+                        contentDescription = null,
+                        tint = EnergyAmber,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(14.dp))
+
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "Đơn giá tiền điện",
+                            color = textPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = if (currentConfig.mode == ElectricityPricingMode.EVN_TIER) SuccessGreen.copy(alpha = 0.15f) else CyanNeon.copy(alpha = 0.15f)
+                        ) {
+                            Text(
+                                text = if (currentConfig.mode == ElectricityPricingMode.EVN_TIER) "Bậc thang EVN" else "Giá cố định",
+                                color = if (currentConfig.mode == ElectricityPricingMode.EVN_TIER) SuccessGreen else CyanNeon,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = currentConfig.displaySubtitle,
+                        color = textSecondary,
+                        fontSize = 12.5.sp,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+            }
+
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                contentDescription = "Cài đặt",
+                tint = textSecondary,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}
+
+/**
+ * Hộp thoại chọn cách tính giá điện: Bậc thang EVN hoặc Giá cố định tùy chỉnh
+ */
+@Composable
+private fun ElectricityPriceDialog(
+    currentConfig: ElectricityPricingConfig,
+    onSave: (ElectricityPricingConfig) -> Unit,
+    onDismiss: () -> Unit,
+    surfaceColor: Color,
+    borderColor: Color,
+    textPrimary: Color,
+    textSecondary: Color
+) {
+    var selectedMode by remember { mutableStateOf(currentConfig.mode) }
+    var priceInput by remember { mutableStateOf(currentConfig.fixedPricePerKwh.toInt().toString()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(EnergyAmber.copy(alpha = 0.15f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ReceiptLong,
+                            contentDescription = null,
+                            tint = EnergyAmber,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Cách Tính Tiền Điện",
+                        color = textPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Đóng",
+                        tint = textSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // LỰA CHỌN 1: BẬC THANG SINH HOẠT EVN
+                val isEvn = selectedMode == ElectricityPricingMode.EVN_TIER
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { selectedMode = ElectricityPricingMode.EVN_TIER }
+                        .border(
+                            width = if (isEvn) 2.dp else 1.dp,
+                            color = if (isEvn) ElectricBlue else borderColor,
+                            shape = RoundedCornerShape(16.dp)
+                        ),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isEvn) ElectricBlue.copy(alpha = 0.08f) else surfaceColor
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "Giá EVN bậc thang",
+                                    color = if (isEvn) ElectricBlue else textPrimary,
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = SuccessGreen.copy(alpha = 0.15f)
+                                ) {
+                                    Text(
+                                        text = "Chuẩn EVN",
+                                        color = SuccessGreen,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = "Lũy tiến 6 bậc từ 1.893đ đến 3.302đ/kWh (+8% VAT). Phù hợp cho hộ gia đình dùng điện lưới sinh hoạt.",
+                                color = textSecondary,
+                                fontSize = 11.5.sp,
+                                lineHeight = 16.sp
+                            )
+                        }
+
+                        if (isEvn) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = ElectricBlue,
+                                modifier = Modifier
+                                    .padding(start = 8.dp)
+                                    .size(20.dp)
+                            )
+                        }
+                    }
+                }
+
+                // LỰA CHỌN 2: GIÁ CỐ ĐỊNH (PHÒNG TRỌ / KINH DOANH)
+                val isFixed = selectedMode == ElectricityPricingMode.FIXED
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { selectedMode = ElectricityPricingMode.FIXED }
+                        .border(
+                            width = if (isFixed) 2.dp else 1.dp,
+                            color = if (isFixed) EnergyAmber else borderColor,
+                            shape = RoundedCornerShape(16.dp)
+                        ),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isFixed) EnergyAmber.copy(alpha = 0.08f) else surfaceColor
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Giá cố định theo số điện",
+                                    color = if (isFixed) EnergyAmber else textPrimary,
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = "Đồng giá cho mỗi kWh. Phù hợp cho phòng trọ, mặt bằng thuê, kinh doanh.",
+                                    color = textSecondary,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 16.sp
+                                )
+                            }
+
+                            if (isFixed) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = EnergyAmber,
+                                    modifier = Modifier
+                                        .padding(start = 8.dp)
+                                        .size(20.dp)
+                                )
+                            }
+                        }
+
+                        // Ô NHẬP ĐƠN GIÁ CỐ ĐỊNH (khi chọn Giá cố định)
+                        if (isFixed) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            OutlinedTextField(
+                                value = priceInput,
+                                onValueChange = { input ->
+                                    val filtered = input.filter { it.isDigit() }.take(6)
+                                    priceInput = filtered
+                                },
+                                label = { Text("Đơn giá cho 1 số điện (kWh)") },
+                                placeholder = { Text("3800") },
+                                trailingIcon = {
+                                    Text(
+                                        text = "đ / số",
+                                        color = EnergyAmber,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        modifier = Modifier.padding(end = 12.dp)
+                                    )
+                                },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = EnergyAmber,
+                                    focusedLabelColor = EnergyAmber,
+                                    cursorColor = EnergyAmber
+                                ),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+
+                            // Helper text giải thích
+                            val parsedVal = priceInput.toLongOrNull() ?: 0L
+                            Text(
+                                text = if (parsedVal > 0) "Sẽ tính: ${String.format(java.util.Locale.US, "%,d", parsedVal)} đồng cho mỗi số điện." else "Vui lòng nhập đơn giá (Ví dụ: 3800 tức 3.800 đ/số).",
+                                color = if (parsedVal > 0) CyanNeon else ErrorRed,
+                                fontSize = 11.5.sp,
+                                modifier = Modifier.padding(top = 4.dp, start = 2.dp)
+                            )
+
+                            // Phím tắt chọn nhanh các mức giá phổ biến
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(3000, 3500, 3800, 4000).forEach { preset ->
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (priceInput == preset.toString()) EnergyAmber.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surface,
+                                        border = androidx.compose.foundation.BorderStroke(
+                                            1.dp,
+                                            if (priceInput == preset.toString()) EnergyAmber else borderColor.copy(alpha = 0.5f)
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable { priceInput = preset.toString() }
+                                    ) {
+                                        Text(
+                                            text = "${preset / 1000}k",
+                                            color = if (priceInput == preset.toString()) EnergyAmber else textSecondary,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.padding(vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val parsedPrice = priceInput.toDoubleOrNull() ?: 3800.0
+                    val validPrice = if (parsedPrice > 0.0) parsedPrice else 3800.0
+                    onSave(
+                        ElectricityPricingConfig(
+                            mode = selectedMode,
+                            fixedPricePerKwh = validPrice
+                        )
+                    )
+                },
+                enabled = selectedMode == ElectricityPricingMode.EVN_TIER || (priceInput.toDoubleOrNull() ?: 0.0) > 0.0,
+                colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("Lưu Thay Đổi", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Hủy", color = textSecondary)
+            }
+        },
+        containerColor = surfaceColor,
+        shape = RoundedCornerShape(22.dp)
     )
 }

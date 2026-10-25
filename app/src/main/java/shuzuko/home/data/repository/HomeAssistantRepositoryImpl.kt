@@ -1874,18 +1874,41 @@ class HomeAssistantRepositoryImpl(
         }
     }
 
-    companion object {
-        const val RENTAL_ELECTRIC_PRICE_PER_KWH = 3800.0 // Giá điện phòng trọ: cố định 3.800 đ/kWh
-    }
-
     private fun calculateEstimatedElectricCost(kwh: Double): Long {
-        if (kwh <= 0.0) return 0L
-        return (kwh * RENTAL_ELECTRIC_PRICE_PER_KWH).toLong()
+        val config = preferencesManager.electricPricingFlow.value
+        return shuzuko.home.domain.model.ElectricityCalculator.calculateCost(kwh, config)
     }
 
     private fun calculateDailyCost(todayKwh: Double, monthKwh: Double, monthCost: Long): Long {
-        if (todayKwh <= 0.0) return 0L
-        return (todayKwh * RENTAL_ELECTRIC_PRICE_PER_KWH).toLong()
+        val config = preferencesManager.electricPricingFlow.value
+        return shuzuko.home.domain.model.ElectricityCalculator.calculateDailyCost(todayKwh, monthKwh, monthCost, config)
+    }
+
+    override suspend fun updateElectricityPricing(config: shuzuko.home.domain.model.ElectricityPricingConfig) = withContext(Dispatchers.IO) {
+        preferencesManager.saveElectricPricingConfig(config)
+
+        // 1. Cập nhật lại chi phí trên dữ liệu công tơ điện hiện tại
+        val currentP = _powerMeterDataFlow.value
+        if (currentP != null) {
+            val updatedMonthCost = calculateEstimatedElectricCost(currentP.monthKwh)
+            val updatedTodayCost = calculateDailyCost(currentP.todayKwh, currentP.monthKwh, updatedMonthCost)
+            val updatedData = currentP.copy(
+                estimatedCostVnd = updatedMonthCost,
+                todayCostVnd = updatedTodayCost
+            )
+            _powerMeterDataFlow.value = updatedData
+            preferencesManager.saveCachedPowerMeterData(updatedData)
+        }
+
+        // 2. Cập nhật lại chi phí trên lịch sử ngày
+        val currentHistory = _dailyEnergyHistoryFlow.value
+        if (currentHistory.isNotEmpty()) {
+            val updatedHistory = currentHistory.map { record ->
+                record.copy(costVnd = calculateEstimatedElectricCost(record.kwhUsed))
+            }
+            _dailyEnergyHistoryFlow.value = updatedHistory
+            preferencesManager.saveCachedDailyEnergyHistory(updatedHistory)
+        }
     }
 
     override suspend fun fetchDailyEnergyHistory(days: Int): Result<List<DailyEnergyRecord>> = withContext(Dispatchers.IO) {

@@ -14,7 +14,7 @@ android {
 
     defaultConfig {
         applicationId = "shuzuko.home"
-        minSdk = 29
+        minSdk = 28
         targetSdk = 37
         // Tự động tăng versionCode và versionName trên GitHub Actions, khi chạy máy cục bộ giữ nguyên
         versionCode = if (ciRunNumber != null) 10 + ciRunNumber else 4

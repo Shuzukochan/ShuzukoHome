@@ -38,6 +38,7 @@ interface HomeAssistantRepository {
     suspend fun setLightRgbColor(entityId: String, red: Int, green: Int, blue: Int): Result<Boolean>
     suspend fun turnAllLights(turnOn: Boolean): Result<Boolean>
     suspend fun renameLight(entityId: String, newName: String): Result<Boolean>
+    suspend fun updateElectricityPricing(config: shuzuko.home.domain.model.ElectricityPricingConfig)
     fun startRealtimeStream()
     fun stopRealtimeStream()
 }

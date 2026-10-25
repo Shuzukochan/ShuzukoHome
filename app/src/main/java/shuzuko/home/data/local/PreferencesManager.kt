@@ -10,6 +10,8 @@ import org.json.JSONObject
 import shuzuko.home.domain.model.AirFryerData
 import shuzuko.home.domain.model.AppThemeMode
 import shuzuko.home.domain.model.DailyEnergyRecord
+import shuzuko.home.domain.model.ElectricityPricingConfig
+import shuzuko.home.domain.model.ElectricityPricingMode
 import shuzuko.home.domain.model.HomeAssistantConfig
 import shuzuko.home.domain.model.MijiaScaleData
 import shuzuko.home.domain.model.PowerMeterData
@@ -31,6 +33,9 @@ class PreferencesManager(context: Context) {
 
     private val _themeModeFlow = MutableStateFlow(loadThemeMode())
     val themeModeFlow: StateFlow<AppThemeMode> = _themeModeFlow.asStateFlow()
+
+    private val _electricPricingFlow = MutableStateFlow(loadElectricPricingConfig())
+    val electricPricingFlow: StateFlow<ElectricityPricingConfig> = _electricPricingFlow.asStateFlow()
 
     init {
         // Dọn dẹp sạch sẽ các key lưu tạm số điện trước đây (đảm bảo không còn dữ liệu local nào)
@@ -55,6 +60,25 @@ class PreferencesManager(context: Context) {
     fun saveThemeMode(mode: AppThemeMode) {
         prefs.edit().putString(KEY_THEME_MODE, mode.name).apply()
         _themeModeFlow.value = mode
+    }
+
+    private fun loadElectricPricingConfig(): ElectricityPricingConfig {
+        val modeStr = prefs.getString(KEY_ELECTRIC_PRICING_MODE, ElectricityPricingMode.EVN_TIER.name)
+        val mode = try {
+            ElectricityPricingMode.valueOf(modeStr ?: ElectricityPricingMode.EVN_TIER.name)
+        } catch (_: Exception) {
+            ElectricityPricingMode.EVN_TIER
+        }
+        val fixedPrice = prefs.getFloat(KEY_ELECTRIC_FIXED_PRICE, 3800f).toDouble()
+        return ElectricityPricingConfig(mode = mode, fixedPricePerKwh = fixedPrice)
+    }
+
+    fun saveElectricPricingConfig(config: ElectricityPricingConfig) {
+        prefs.edit()
+            .putString(KEY_ELECTRIC_PRICING_MODE, config.mode.name)
+            .putFloat(KEY_ELECTRIC_FIXED_PRICE, config.fixedPricePerKwh.toFloat())
+            .apply()
+        _electricPricingFlow.value = config
     }
 
     private fun loadUser(): User? {
@@ -624,6 +648,8 @@ class PreferencesManager(context: Context) {
         private const val KEY_HA_TOKEN = "ha_access_token"
         private const val KEY_HA_VERSION = "ha_server_version"
         private const val KEY_THEME_MODE = "app_theme_mode"
+        private const val KEY_ELECTRIC_PRICING_MODE = "electric_pricing_mode"
+        private const val KEY_ELECTRIC_FIXED_PRICE = "electric_fixed_price"
     }
 }
 

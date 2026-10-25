@@ -42,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -782,9 +783,9 @@ private fun MonthlyChartContent(
     val cardColor = MaterialTheme.colorScheme.surfaceVariant
     val subBorder = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
 
+    val pricingConfig = shuzuko.home.ShuzukoApplication.instance.preferencesManager.electricPricingFlow.collectAsState().value
     val monthKwh = powerData?.monthKwh ?: 0.0
-    val unitPrice = 3800L // 3.800 đ/kWh cố định điện phòng trọ
-    val monthCost = powerData?.estimatedCostVnd ?: (monthKwh * unitPrice).toLong()
+    val monthCost = powerData?.estimatedCostVnd ?: shuzuko.home.domain.model.ElectricityCalculator.calculateCost(monthKwh, pricingConfig)
     val totalKwh = powerData?.totalEnergyKwh ?: 0.0
 
     val currentDayOfMonth = remember {
@@ -794,9 +795,9 @@ private fun MonthlyChartContent(
         Calendar.getInstance().getActualMaximum(Calendar.DAY_OF_MONTH)
     }
     val projectedKwh = if (currentDayOfMonth > 0) (monthKwh / currentDayOfMonth) * totalDaysInMonth else monthKwh
-    val projectedCost = (projectedKwh * unitPrice).toLong()
+    val projectedCost = shuzuko.home.domain.model.ElectricityCalculator.calculateCost(projectedKwh, pricingConfig)
     val dailyAvgKwh = if (currentDayOfMonth > 0) monthKwh / currentDayOfMonth else monthKwh
-    val dailyAvgCost = (dailyAvgKwh * unitPrice).toLong()
+    val dailyAvgCost = shuzuko.home.domain.model.ElectricityCalculator.calculateCost(dailyAvgKwh, pricingConfig)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -845,7 +846,7 @@ private fun MonthlyChartContent(
 
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
-                                text = "Tiền điện trọ (3.800 đ/kWh)",
+                                text = if (pricingConfig.mode == shuzuko.home.domain.model.ElectricityPricingMode.EVN_TIER) "Tiền điện (Bậc thang EVN)" else "Tiền điện (${String.format(java.util.Locale.US, "%,d", pricingConfig.fixedPricePerKwh.toLong())} đ/kWh)",
                                 color = textSecondary,
                                 fontSize = 11.sp
                             )
@@ -903,19 +904,19 @@ private fun MonthlyChartContent(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // 1. Đơn giá điện trọ
+                    // 1. Đơn giá điện
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Đơn giá cố định",
+                            text = if (pricingConfig.mode == shuzuko.home.domain.model.ElectricityPricingMode.EVN_TIER) "Cách tính giá điện" else "Đơn giá cố định",
                             color = textSecondary,
                             fontSize = 12.sp
                         )
                         Text(
-                            text = "3.800 đ / 1 kWh",
+                            text = if (pricingConfig.mode == shuzuko.home.domain.model.ElectricityPricingMode.EVN_TIER) "Bậc thang sinh hoạt EVN" else "${String.format(java.util.Locale.US, "%,d", pricingConfig.fixedPricePerKwh.toLong())} đ / số",
                             color = EnergyAmber,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold
