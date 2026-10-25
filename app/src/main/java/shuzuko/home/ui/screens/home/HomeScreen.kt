@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
@@ -40,7 +41,10 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.Timeline
+import androidx.compose.material.icons.automirrored.rounded.TrendingDown
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -1307,12 +1311,12 @@ private fun BreakerControlsCard(
                 }
             }
 
-            // --- DANH SÁCH 5 CÔNG TẮC ĐIỀU KHIỂN TÍNH NĂNG ---
+            // --- DANH SÁCH CÁC CÔNG TẮC ĐIỀU KHIỂN TÍNH NĂNG TỪ HOME ASSISTANT ---
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // 1. Bảo vệ dòng rò (Leakage Protection)
+                // 1. Bảo vệ dòng rò (RCBO)
                 BreakerSwitchItem(
                     title = "Bảo vệ dòng rò (RCBO)",
                     subtitle = "Tự động ngắt điện tức thì khi rò rỉ",
@@ -1321,12 +1325,82 @@ private fun BreakerControlsCard(
                     isChecked = powerData?.isLeakageProtOn ?: true,
                     isLoading = togglingControlKey == "leakage_prot",
                     onCheckedChange = { newVal ->
-                        val eid = powerData?.leakageProtEntityId ?: "switch.leakage_protection"
+                        val eid = powerData?.leakageProtEntityId ?: "switch.fault_setting_electric_leakage_set"
                         onToggleControl(eid, newVal, "leakage_prot")
                     }
                 )
 
-                // 2. Khóa an toàn trẻ em (Child Lock)
+                // 2. Bảo vệ quá dòng tải
+                BreakerSwitchItem(
+                    title = "Bảo vệ quá dòng tải",
+                    subtitle = "Tự ngắt khi quá ampe định mức",
+                    icon = Icons.Rounded.Speed,
+                    iconTint = ElectricBlue,
+                    isChecked = powerData?.isOvercurrentProtOn ?: true,
+                    isLoading = togglingControlKey == "overcurrent_prot",
+                    onCheckedChange = { newVal ->
+                        val eid = powerData?.overcurrentProtEntityId ?: "switch.fault_setting_overcurrent_set"
+                        onToggleControl(eid, newVal, "overcurrent_prot")
+                    }
+                )
+
+                // 3. Bảo vệ quá áp lưới điện
+                BreakerSwitchItem(
+                    title = "Bảo vệ quá áp lưới điện",
+                    subtitle = "Bảo vệ khi điện lưới dâng cao",
+                    icon = Icons.AutoMirrored.Rounded.TrendingUp,
+                    iconTint = CyanNeon,
+                    isChecked = powerData?.isOvervoltageProtOn ?: true,
+                    isLoading = togglingControlKey == "overvoltage_prot",
+                    onCheckedChange = { newVal ->
+                        val eid = powerData?.overvoltageProtEntityId ?: "switch.fault_setting_overvoltage_set"
+                        onToggleControl(eid, newVal, "overvoltage_prot")
+                    }
+                )
+
+                // 4. Bảo vệ thấp áp (Sụt nguồn)
+                BreakerSwitchItem(
+                    title = "Bảo vệ thấp áp (Sụt nguồn)",
+                    subtitle = "Ngắt nguồn tránh hư thiết bị khi sụt áp",
+                    icon = Icons.AutoMirrored.Rounded.TrendingDown,
+                    iconTint = CyanAccent,
+                    isChecked = powerData?.isUndervoltageProtOn ?: true,
+                    isLoading = togglingControlKey == "undervoltage_prot",
+                    onCheckedChange = { newVal ->
+                        val eid = powerData?.undervoltageProtEntityId ?: "switch.fault_setting_undervoltage_set"
+                        onToggleControl(eid, newVal, "undervoltage_prot")
+                    }
+                )
+
+                // 5. Bảo vệ quá nhiệt Aptomat
+                BreakerSwitchItem(
+                    title = "Bảo vệ quá nhiệt Aptomat",
+                    subtitle = "Chống cháy nổ nhiệt thân vỏ CB",
+                    icon = Icons.Rounded.Thermostat,
+                    iconTint = EnergyAmber,
+                    isChecked = powerData?.isTempProtOn ?: true,
+                    isLoading = togglingControlKey == "temp_prot",
+                    onCheckedChange = { newVal ->
+                        val eid = powerData?.tempProtEntityId ?: "switch.fault_setting_temperature_alarm"
+                        onToggleControl(eid, newVal, "temp_prot")
+                    }
+                )
+
+                // 6. Bảo vệ công suất tải
+                BreakerSwitchItem(
+                    title = "Bảo vệ công suất tải",
+                    subtitle = "Cảnh báo khi tải vượt ngưỡng Watts",
+                    icon = Icons.Rounded.FlashOn,
+                    iconTint = EnergyAmber,
+                    isChecked = powerData?.isPowerProtOn ?: true,
+                    isLoading = togglingControlKey == "power_prot",
+                    onCheckedChange = { newVal ->
+                        val eid = powerData?.powerProtEntityId ?: "switch.fault_setting_electric_alarm_set"
+                        onToggleControl(eid, newVal, "power_prot")
+                    }
+                )
+
+                // 7. Khóa an toàn trẻ em (Child Lock)
                 BreakerSwitchItem(
                     title = "Khóa phím trẻ em (Child Lock)",
                     subtitle = "Khóa nút bấm vật lý trên thân Aptomat",
@@ -1340,7 +1414,7 @@ private fun BreakerControlsCard(
                     }
                 )
 
-                // 3. Còi cảnh báo sự cố (Buzzer)
+                // 8. Còi cảnh báo sự cố (Buzzer)
                 BreakerSwitchItem(
                     title = "Còi cảnh báo sự cố (Buzzer)",
                     subtitle = "Phát âm thanh bíp khi quá tải / sự cố",
@@ -1349,12 +1423,12 @@ private fun BreakerControlsCard(
                     isChecked = powerData?.isBuzzerOn ?: true,
                     isLoading = togglingControlKey == "buzzer",
                     onCheckedChange = { newVal ->
-                        val eid = powerData?.buzzerEntityId ?: "switch.buzzer"
+                        val eid = powerData?.buzzerEntityId ?: "switch.beep_switch"
                         onToggleControl(eid, newVal, "buzzer")
                     }
                 )
 
-                // 4. Màn hình hiển thị LCD trên CB (Display)
+                // 9. Màn hình hiển thị LCD trên CB (Display)
                 BreakerSwitchItem(
                     title = "Màn hình hiển thị LCD",
                     subtitle = "Bật/Tắt màn hình trên thân Aptomat",
@@ -1363,24 +1437,26 @@ private fun BreakerControlsCard(
                     isChecked = powerData?.isDisplayOn ?: true,
                     isLoading = togglingControlKey == "display",
                     onCheckedChange = { newVal ->
-                        val eid = powerData?.displayEntityId ?: "switch.display"
+                        val eid = powerData?.displayEntityId ?: "switch.display_switch"
                         onToggleControl(eid, newVal, "display")
                     }
                 )
 
-                // 5. Đèn LED chỉ thị (Indicator LED)
-                BreakerSwitchItem(
-                    title = "Đèn LED chỉ thị",
-                    subtitle = "Đèn báo trạng thái hoạt động trên thân CB",
-                    icon = Icons.Rounded.LightMode,
-                    iconTint = EnergyAmber,
-                    isChecked = powerData?.isIndicatorLedOn ?: true,
-                    isLoading = togglingControlKey == "indicator_led",
-                    onCheckedChange = { newVal ->
-                        val eid = powerData?.indicatorLedEntityId ?: "switch.indicator"
-                        onToggleControl(eid, newVal, "indicator_led")
-                    }
-                )
+                // 10. Đèn LED chỉ thị (nếu có trên thiết bị)
+                if (!powerData?.indicatorLedEntityId.isNullOrBlank()) {
+                    BreakerSwitchItem(
+                        title = "Đèn LED chỉ thị",
+                        subtitle = "Đèn báo trạng thái hoạt động trên thân CB",
+                        icon = Icons.Rounded.LightMode,
+                        iconTint = EnergyAmber,
+                        isChecked = powerData?.isIndicatorLedOn ?: true,
+                        isLoading = togglingControlKey == "indicator_led",
+                        onCheckedChange = { newVal ->
+                            val eid = powerData.indicatorLedEntityId
+                            onToggleControl(eid, newVal, "indicator_led")
+                        }
+                    )
+                }
             }
         }
     }
@@ -1540,9 +1616,9 @@ private fun FaultSettingsCard(
                 }
             }
 
-            // 3 Hàng cài đặt ngưỡng bảo vệ (5 ngưỡng thực tế từ Home Assistant)
+            // 3 Hàng cài đặt ngưỡng bảo vệ (6 ngưỡng thực tế từ Home Assistant)
             // Hàng 1: Dòng rò ngắt (mA) & Quá dòng tải (A)
-            val leakageLimit = (powerData?.leakageLimitMa?.takeIf { it > 0 }) ?: 30.0
+            val leakageLimit = (powerData?.leakageLimitMa?.takeIf { it > 0 }) ?: 33.0
             val overcurrent = powerData?.overcurrentLimitA ?: 63.0
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1558,12 +1634,12 @@ private fun FaultSettingsCard(
                         onEditSetting(
                             FaultSettingEditTarget(
                                 title = "Ngưỡng dòng rò ngắt (RCBO)",
-                                entityId = powerData?.leakageLimitEntityId,
+                                entityId = powerData?.leakageLimitEntityId ?: "number.fault_setting_eakage_alarm",
                                 currentValue = leakageLimit,
                                 unit = "mA",
                                 min = 10.0,
                                 max = 100.0,
-                                step = 5.0
+                                step = 1.0
                             )
                         )
                     }
@@ -1579,10 +1655,10 @@ private fun FaultSettingsCard(
                         onEditSetting(
                             FaultSettingEditTarget(
                                 title = "Ngưỡng quá dòng bảo vệ",
-                                entityId = powerData?.overcurrentLimitEntityId,
+                                entityId = powerData?.overcurrentLimitEntityId ?: "number.fault_setting_overcurrent_alarm",
                                 currentValue = overcurrent,
                                 unit = "A",
-                                min = 10.0,
+                                min = 1.0,
                                 max = 63.0,
                                 step = 1.0
                             )
@@ -1608,11 +1684,11 @@ private fun FaultSettingsCard(
                         onEditSetting(
                             FaultSettingEditTarget(
                                 title = "Ngưỡng bảo vệ quá áp",
-                                entityId = powerData?.overvoltageLimitEntityId,
+                                entityId = powerData?.overvoltageLimitEntityId ?: "number.fault_setting_overvoltage_alarm",
                                 currentValue = overvoltage,
                                 unit = "V",
                                 min = 240.0,
-                                max = 290.0,
+                                max = 300.0,
                                 step = 1.0
                             )
                         )
@@ -1629,11 +1705,11 @@ private fun FaultSettingsCard(
                         onEditSetting(
                             FaultSettingEditTarget(
                                 title = "Ngưỡng bảo vệ thấp áp",
-                                entityId = powerData?.undervoltageLimitEntityId,
+                                entityId = powerData?.undervoltageLimitEntityId ?: "number.fault_setting_undervoltage_alarm",
                                 currentValue = undervoltage,
                                 unit = "V",
-                                min = 150.0,
-                                max = 210.0,
+                                min = 140.0,
+                                max = 220.0,
                                 step = 1.0
                             )
                         )
@@ -1641,69 +1717,54 @@ private fun FaultSettingsCard(
                 )
             }
 
-            // Hàng 3: Nhiệt độ ngắt an toàn (°C) - Thẻ ngang full-width
-            val tempLimit = powerData?.tempLimitC ?: 70.0
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable {
+            // Hàng 3: Nhiệt độ ngắt (°C) & Công suất cảnh báo (W)
+            val tempLimit = powerData?.tempLimitC ?: 80.0
+            val powerLimit = powerData?.powerLimitW ?: 20.0
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FaultSettingItemBox(
+                    modifier = Modifier.weight(1f),
+                    title = "Nhiệt độ ngắt",
+                    value = "${tempLimit.toInt()} °C",
+                    valueColor = EnergyAmber,
+                    subtext = "Chống cháy nổ CB",
+                    onClick = {
                         onEditSetting(
                             FaultSettingEditTarget(
                                 title = "Ngưỡng ngắt nhiệt độ",
-                                entityId = powerData?.tempLimitEntityId,
+                                entityId = powerData?.tempLimitEntityId ?: "number.fault_setting_high_temperature_alarm",
                                 currentValue = tempLimit,
                                 unit = "°C",
-                                min = 50.0,
-                                max = 85.0,
+                                min = 40.0,
+                                max = 100.0,
                                 step = 1.0
                             )
                         )
-                    },
-                color = subCardColor,
-                shape = RoundedCornerShape(12.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, subBorder)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Nhiệt độ ngắt",
-                            color = textSecondary,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Chống cháy nổ nhiệt Aptomat",
-                            color = textSecondary.copy(alpha = 0.8f),
-                            fontSize = 9.5.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    }
+                )
+
+                FaultSettingItemBox(
+                    modifier = Modifier.weight(1f),
+                    title = "Công suất cảnh báo",
+                    value = if (powerLimit >= 1000.0) String.format(java.util.Locale.US, "%.1f kW", powerLimit / 1000.0) else "${powerLimit.toInt()} W",
+                    valueColor = EnergyAmber,
+                    subtext = "Bảo vệ công suất tải",
+                    onClick = {
+                        onEditSetting(
+                            FaultSettingEditTarget(
+                                title = "Ngưỡng công suất cảnh báo",
+                                entityId = powerData?.powerLimitEntityId ?: "number.fault_setting_electric_alarm",
+                                currentValue = powerLimit,
+                                unit = "W",
+                                min = 5.0,
+                                max = 10000.0,
+                                step = 5.0
+                            )
                         )
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "${tempLimit.toInt()} °C",
-                            color = EnergyAmber,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = null,
-                            tint = textSecondary.copy(alpha = 0.6f),
-                            modifier = Modifier.size(12.dp)
-                        )
-                    }
-                }
+                )
             }
 
             // Ghi chú sự cố gần nhất

@@ -214,6 +214,16 @@ class PreferencesManager(context: Context) {
                 autoRecloseEntityId = json.optString("autoRecloseEntityId").takeIf { it.isNotBlank() },
                 isAutoRecloseOn = if (json.has("isAutoRecloseOn")) json.optBoolean("isAutoRecloseOn") else null,
                 autoRecloseSwitchEntityId = json.optString("autoRecloseSwitchEntityId").takeIf { it.isNotBlank() },
+                overcurrentProtEntityId = json.optString("overcurrentProtEntityId").takeIf { it.isNotBlank() },
+                isOvercurrentProtOn = if (json.has("isOvercurrentProtOn")) json.optBoolean("isOvercurrentProtOn") else true,
+                overvoltageProtEntityId = json.optString("overvoltageProtEntityId").takeIf { it.isNotBlank() },
+                isOvervoltageProtOn = if (json.has("isOvervoltageProtOn")) json.optBoolean("isOvervoltageProtOn") else true,
+                undervoltageProtEntityId = json.optString("undervoltageProtEntityId").takeIf { it.isNotBlank() },
+                isUndervoltageProtOn = if (json.has("isUndervoltageProtOn")) json.optBoolean("isUndervoltageProtOn") else true,
+                tempProtEntityId = json.optString("tempProtEntityId").takeIf { it.isNotBlank() },
+                isTempProtOn = if (json.has("isTempProtOn")) json.optBoolean("isTempProtOn") else true,
+                powerProtEntityId = json.optString("powerProtEntityId").takeIf { it.isNotBlank() },
+                isPowerProtOn = if (json.has("isPowerProtOn")) json.optBoolean("isPowerProtOn") else true,
                 lastFaultReason = json.optString("lastFaultReason").takeIf { it.isNotBlank() },
                 lastFaultEntityId = json.optString("lastFaultEntityId").takeIf { it.isNotBlank() }
             )
@@ -276,6 +286,16 @@ class PreferencesManager(context: Context) {
                 data.autoRecloseEntityId?.let { put("autoRecloseEntityId", it) }
                 data.isAutoRecloseOn?.let { put("isAutoRecloseOn", it) }
                 data.autoRecloseSwitchEntityId?.let { put("autoRecloseSwitchEntityId", it) }
+                data.overcurrentProtEntityId?.let { put("overcurrentProtEntityId", it) }
+                put("isOvercurrentProtOn", data.isOvercurrentProtOn)
+                data.overvoltageProtEntityId?.let { put("overvoltageProtEntityId", it) }
+                put("isOvervoltageProtOn", data.isOvervoltageProtOn)
+                data.undervoltageProtEntityId?.let { put("undervoltageProtEntityId", it) }
+                put("isUndervoltageProtOn", data.isUndervoltageProtOn)
+                data.tempProtEntityId?.let { put("tempProtEntityId", it) }
+                put("isTempProtOn", data.isTempProtOn)
+                data.powerProtEntityId?.let { put("powerProtEntityId", it) }
+                put("isPowerProtOn", data.isPowerProtOn)
                 data.lastFaultReason?.let { put("lastFaultReason", it) }
                 data.lastFaultEntityId?.let { put("lastFaultEntityId", it) }
             }

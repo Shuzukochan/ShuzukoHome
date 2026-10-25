@@ -42,6 +42,18 @@ data class PowerMeterData(
     val indicatorLedEntityId: String? = null,  // Đèn LED chỉ thị trạng thái (switch/light)
     val isIndicatorLedOn: Boolean = true,
 
+    // Các công tắc bật/tắt từng chế độ bảo vệ sự cố (fault-setting *_set)
+    val overcurrentProtEntityId: String? = null,
+    val isOvercurrentProtOn: Boolean = true,
+    val overvoltageProtEntityId: String? = null,
+    val isOvervoltageProtOn: Boolean = true,
+    val undervoltageProtEntityId: String? = null,
+    val isUndervoltageProtOn: Boolean = true,
+    val tempProtEntityId: String? = null,
+    val isTempProtOn: Boolean = true,
+    val powerProtEntityId: String? = null,
+    val isPowerProtOn: Boolean = true,
+
     // --- Ngưỡng bảo vệ an toàn & Cài đặt sự cố (Fault Settings) ---
     val leakageLimitMa: Double? = null,        // Ngưỡng dòng rò (mA) - Mặc định 30mA
     val leakageLimitEntityId: String? = null,

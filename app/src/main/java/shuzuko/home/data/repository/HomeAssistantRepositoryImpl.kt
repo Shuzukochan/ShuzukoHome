@@ -336,6 +336,16 @@ class HomeAssistantRepositoryImpl(
         var detectedAutoRecloseEntityId: String? = null
         var detectedIsAutoRecloseOn: Boolean? = null
         var detectedAutoRecloseSwitchEntityId: String? = null
+        var detectedOvercurrentProtEntityId: String? = null
+        var detectedIsOvercurrentProtOn: Boolean = true
+        var detectedOvervoltageProtEntityId: String? = null
+        var detectedIsOvervoltageProtOn: Boolean = true
+        var detectedUndervoltageProtEntityId: String? = null
+        var detectedIsUndervoltageProtOn: Boolean = true
+        var detectedTempProtEntityId: String? = null
+        var detectedIsTempProtOn: Boolean = true
+        var detectedPowerProtEntityId: String? = null
+        var detectedIsPowerProtOn: Boolean = true
         var detectedLastFaultReason: String? = null
         var detectedLastFaultEntityId: String? = null
         val detectedCustomFaultSettings = mutableListOf<shuzuko.home.domain.model.HaFaultSetting>()
@@ -366,17 +376,54 @@ class HomeAssistantRepositoryImpl(
                 detectedIsChildLockOn = stateStr.equals("on", true)
             }
 
-            val isLeakageProt = entityId.contains("leakage_prot") || entityId.contains("leakage_protection") ||
-                    entityId.contains("loudianbaohu") || fnLower.contains("leakage protection") ||
-                    fnLower.contains("bảo vệ dòng rò") || fnLower.contains("chống rò")
-            if (isLeakageProt && entityId.startsWith("switch.")) {
+            val isLeakageProt = (entityId.contains("leakage_prot") || entityId.contains("leakage_protection") ||
+                    entityId.contains("loudianbaohu") || entityId.contains("electric_leakage_set") ||
+                    fnLower.contains("leakage protection") || fnLower.contains("bảo vệ dòng rò") || fnLower.contains("chống rò")) &&
+                    entityId.startsWith("switch.")
+            if (isLeakageProt) {
                 detectedLeakageProtEntityId = entity.optString("entity_id", "")
                 detectedIsLeakageProtOn = stateStr.equals("on", true)
             }
 
-            val isBuzzer = entityId.contains("buzzer") || entityId.contains("fengmingqi") ||
-                    fnLower.contains("buzzer") || fnLower.contains("còi") || fnLower.contains("tiếng bíp")
-            if (isBuzzer && entityId.startsWith("switch.")) {
+            val isOvercurrentProt = (entityId.contains("overcurrent_set") || (entityId.contains("overcurrent") && entityId.contains("set"))) &&
+                    entityId.startsWith("switch.")
+            if (isOvercurrentProt) {
+                detectedOvercurrentProtEntityId = entity.optString("entity_id", "")
+                detectedIsOvercurrentProtOn = stateStr.equals("on", true)
+            }
+
+            val isOvervoltageProt = (entityId.contains("overvoltage_set") || (entityId.contains("overvoltage") && entityId.contains("set"))) &&
+                    entityId.startsWith("switch.")
+            if (isOvervoltageProt) {
+                detectedOvervoltageProtEntityId = entity.optString("entity_id", "")
+                detectedIsOvervoltageProtOn = stateStr.equals("on", true)
+            }
+
+            val isUndervoltageProt = (entityId.contains("undervoltage_set") || (entityId.contains("undervoltage") && entityId.contains("set"))) &&
+                    entityId.startsWith("switch.")
+            if (isUndervoltageProt) {
+                detectedUndervoltageProtEntityId = entity.optString("entity_id", "")
+                detectedIsUndervoltageProtOn = stateStr.equals("on", true)
+            }
+
+            val isTempProt = (entityId.contains("temperature_alarm") || (entityId.contains("temp") && entityId.contains("set"))) &&
+                    entityId.startsWith("switch.")
+            if (isTempProt) {
+                detectedTempProtEntityId = entity.optString("entity_id", "")
+                detectedIsTempProtOn = stateStr.equals("on", true)
+            }
+
+            val isPowerProt = (entityId.contains("electric_alarm_set") || (entityId.contains("power") && entityId.contains("set"))) &&
+                    entityId.startsWith("switch.")
+            if (isPowerProt) {
+                detectedPowerProtEntityId = entity.optString("entity_id", "")
+                detectedIsPowerProtOn = stateStr.equals("on", true)
+            }
+
+            val isBuzzer = (entityId.contains("buzzer") || entityId.contains("beep") || entityId.contains("fengmingqi") ||
+                    fnLower.contains("buzzer") || fnLower.contains("còi") || fnLower.contains("tiếng bíp") || fnLower.contains("beep")) &&
+                    entityId.startsWith("switch.")
+            if (isBuzzer) {
                 detectedBuzzerEntityId = entity.optString("entity_id", "")
                 detectedIsBuzzerOn = stateStr.equals("on", true)
             }
@@ -405,7 +452,9 @@ class HomeAssistantRepositoryImpl(
                     entityId.contains("ngưỡng") || fnLower.contains("ngưỡng") ||
                     entityId.contains("protect") || fnLower.contains("bảo vệ") ||
                     entityId.contains("trip") || fnLower.contains("trip") ||
+                    entityId.contains("alarm") || fnLower.contains("alarm") ||
                     entityId.contains("reclose") || fnLower.contains("đóng lại") ||
+                    entityId.contains("eakage") || fnLower.contains("eakage") ||
                     entityId.contains("loudian") || entityId.contains("baohu")) &&
                     !isChildLock && !isBuzzer && !isDisplay && !isIndicator && !isSelfTest
 
@@ -439,7 +488,9 @@ class HomeAssistantRepositoryImpl(
                     }
                 }
 
-                val isLeakageLimitEntity = (entityId.contains("leakage") || entityId.contains("loudian") || fnLower.contains("dòng rò")) &&
+                // Dòng rò ngắt (Khớp chính xác cả 'eakage-alarm' và 'leakage')
+                val isLeakageLimitEntity = (entityId.contains("eakage") || entityId.contains("leakage") || entityId.contains("loudian") ||
+                        fnLower.contains("eakage") || fnLower.contains("leakage") || fnLower.contains("dòng rò")) &&
                         (domain == "number" || domain == "select" ||
                          entityId.contains("limit") || entityId.contains("threshold") || entityId.contains("trip") ||
                          entityId.contains("protect") || entityId.contains("baohu") || entityId.contains("alarm") ||
@@ -453,23 +504,23 @@ class HomeAssistantRepositoryImpl(
                 }
 
                 if (stateNum != null) {
-                    if ((entityId.contains("overcurrent") || (entityId.contains("current") && (entityId.contains("limit") || entityId.contains("threshold") || entityId.contains("trip") || entityId.contains("rated")))) && stateNum in 1.0..100.0) {
+                    if ((entityId.contains("overcurrent") || (entityId.contains("current") && (entityId.contains("limit") || entityId.contains("threshold") || entityId.contains("trip") || entityId.contains("rated") || entityId.contains("alarm")))) && !entityId.contains("_set") && stateNum in 1.0..100.0) {
                         detectedOvercurrentLimitA = stateNum
                         detectedOvercurrentLimitEntityId = fullEid
                     }
-                    if ((entityId.contains("overvoltage") || (entityId.contains("voltage") && (entityId.contains("high") || entityId.contains("upper") || entityId.contains("over")))) && stateNum in 200.0..300.0) {
+                    if ((entityId.contains("overvoltage") || (entityId.contains("voltage") && (entityId.contains("high") || entityId.contains("upper") || entityId.contains("over")))) && !entityId.contains("_set") && stateNum in 200.0..300.0) {
                         detectedOvervoltageLimitV = stateNum
                         detectedOvervoltageLimitEntityId = fullEid
                     }
-                    if ((entityId.contains("undervoltage") || (entityId.contains("voltage") && (entityId.contains("low") || entityId.contains("lower") || entityId.contains("under")))) && stateNum in 100.0..220.0) {
+                    if ((entityId.contains("undervoltage") || (entityId.contains("voltage") && (entityId.contains("low") || entityId.contains("lower") || entityId.contains("under")))) && !entityId.contains("_set") && stateNum in 100.0..220.0) {
                         detectedUndervoltageLimitV = stateNum
                         detectedUndervoltageLimitEntityId = fullEid
                     }
-                    if ((entityId.contains("temperature") || entityId.contains("temp") || fnLower.contains("nhiệt độ")) && (entityId.contains("limit") || entityId.contains("threshold") || entityId.contains("trip") || entityId.contains("alarm")) && stateNum in 40.0..120.0) {
+                    if ((entityId.contains("temperature") || entityId.contains("temp") || fnLower.contains("nhiệt độ")) && (entityId.contains("limit") || entityId.contains("threshold") || entityId.contains("trip") || entityId.contains("alarm") || entityId.contains("high")) && !entityId.contains("_set") && stateNum in 40.0..120.0) {
                         detectedTempLimitC = stateNum
                         detectedTempLimitEntityId = fullEid
                     }
-                    if ((entityId.contains("power") || fnLower.contains("công suất")) && (entityId.contains("limit") || entityId.contains("threshold") || entityId.contains("trip")) && stateNum in 500.0..50000.0) {
+                    if ((entityId.contains("electric_alarm") || entityId.contains("power") || fnLower.contains("công suất")) && (entityId.contains("limit") || entityId.contains("threshold") || entityId.contains("trip") || entityId.contains("alarm")) && !entityId.contains("_set") && stateNum in 5.0..50000.0) {
                         detectedPowerLimitW = stateNum
                         detectedPowerLimitEntityId = fullEid
                     }
@@ -844,6 +895,16 @@ class HomeAssistantRepositoryImpl(
             autoRecloseEntityId = detectedAutoRecloseEntityId,
             isAutoRecloseOn = detectedIsAutoRecloseOn,
             autoRecloseSwitchEntityId = detectedAutoRecloseSwitchEntityId,
+            overcurrentProtEntityId = detectedOvercurrentProtEntityId,
+            isOvercurrentProtOn = detectedIsOvercurrentProtOn,
+            overvoltageProtEntityId = detectedOvervoltageProtEntityId,
+            isOvervoltageProtOn = detectedIsOvervoltageProtOn,
+            undervoltageProtEntityId = detectedUndervoltageProtEntityId,
+            isUndervoltageProtOn = detectedIsUndervoltageProtOn,
+            tempProtEntityId = detectedTempProtEntityId,
+            isTempProtOn = detectedIsTempProtOn,
+            powerProtEntityId = detectedPowerProtEntityId,
+            isPowerProtOn = detectedIsPowerProtOn,
             lastFaultReason = detectedLastFaultReason,
             lastFaultEntityId = detectedLastFaultEntityId,
             customFaultSettings = detectedCustomFaultSettings
@@ -868,6 +929,11 @@ class HomeAssistantRepositoryImpl(
                 currentP.indicatorLedEntityId -> currentP.copy(isIndicatorLedOn = turnOn)
                 currentP.autoRecloseSwitchEntityId -> currentP.copy(isAutoRecloseOn = turnOn)
                 currentP.autoRecloseEntityId -> currentP.copy(isAutoRecloseOn = turnOn)
+                currentP.overcurrentProtEntityId -> currentP.copy(isOvercurrentProtOn = turnOn)
+                currentP.overvoltageProtEntityId -> currentP.copy(isOvervoltageProtOn = turnOn)
+                currentP.undervoltageProtEntityId -> currentP.copy(isUndervoltageProtOn = turnOn)
+                currentP.tempProtEntityId -> currentP.copy(isTempProtOn = turnOn)
+                currentP.powerProtEntityId -> currentP.copy(isPowerProtOn = turnOn)
                 else -> currentP
             }
             _powerMeterDataFlow.value = updated
@@ -2528,11 +2594,43 @@ class HomeAssistantRepositoryImpl(
             hasRelevantChange = true
         }
 
+        val isOvercurrentProt = (entityId.contains("overcurrent_set") || (entityId.contains("overcurrent") && entityId.contains("set"))) && entityId.startsWith("switch.")
+        if (isOvercurrentProt) {
+            updated = updated.copy(isOvercurrentProtOn = stateStr.equals("on", true), overcurrentProtEntityId = entityId)
+            hasRelevantChange = true
+        }
+
+        val isOvervoltageProt = (entityId.contains("overvoltage_set") || (entityId.contains("overvoltage") && entityId.contains("set"))) && entityId.startsWith("switch.")
+        if (isOvervoltageProt) {
+            updated = updated.copy(isOvervoltageProtOn = stateStr.equals("on", true), overvoltageProtEntityId = entityId)
+            hasRelevantChange = true
+        }
+
+        val isUndervoltageProt = (entityId.contains("undervoltage_set") || (entityId.contains("undervoltage") && entityId.contains("set"))) && entityId.startsWith("switch.")
+        if (isUndervoltageProt) {
+            updated = updated.copy(isUndervoltageProtOn = stateStr.equals("on", true), undervoltageProtEntityId = entityId)
+            hasRelevantChange = true
+        }
+
+        val isTempProt = (entityId.contains("temperature_alarm") || (entityId.contains("temp") && entityId.contains("set"))) && entityId.startsWith("switch.")
+        if (isTempProt) {
+            updated = updated.copy(isTempProtOn = stateStr.equals("on", true), tempProtEntityId = entityId)
+            hasRelevantChange = true
+        }
+
+        val isPowerProt = (entityId.contains("electric_alarm_set") || (entityId.contains("power") && entityId.contains("set"))) && entityId.startsWith("switch.")
+        if (isPowerProt) {
+            updated = updated.copy(isPowerProtOn = stateStr.equals("on", true), powerProtEntityId = entityId)
+            hasRelevantChange = true
+        }
+
         // Đóng ngắt nguồn Aptomat chính (Main Breaker Switch)
         if (entityId.startsWith("switch.") || entityId.startsWith("valve.")) {
             val isAuxBreaker = isChildLock || isBuzzer || isDisplay || isLeakageProt || isSelfTest || isIndicator || isAutoReclose ||
+                    isOvercurrentProt || isOvervoltageProt || isUndervoltageProt || isTempProt || isPowerProt ||
                     entityId.contains("alarm") || fnLower.contains("alarm") ||
-                    entityId.contains("setting") || fnLower.contains("setting")
+                    entityId.contains("setting") || fnLower.contains("setting") ||
+                    entityId.contains("_set")
 
             if (!isAuxBreaker) {
                 val isOn = stateStr.equals("on", true) || stateStr.equals("open", true)
@@ -2586,15 +2684,15 @@ class HomeAssistantRepositoryImpl(
             val numVal = stateNum ?: stateStr.replace(Regex("[^0-9.]"), "").toDoubleOrNull()
             if (numVal != null) {
                 if (entityId == current.leakageLimitEntityId ||
-                    ((entityId.contains("leakage") || entityId.contains("loudian")) && numVal in 10.0..100.0)) {
+                    ((entityId.contains("eakage") || entityId.contains("leakage") || entityId.contains("loudian")) && numVal in 10.0..100.0)) {
                     updated = updated.copy(leakageLimitMa = numVal, leakageLimitEntityId = entityId)
                     hasRelevantChange = true
                 } else if (entityId == current.overcurrentLimitEntityId ||
-                    (entityId.contains("current") && numVal in 1.0..100.0)) {
+                    (entityId.contains("overcurrent") && numVal in 1.0..100.0)) {
                     updated = updated.copy(overcurrentLimitA = numVal, overcurrentLimitEntityId = entityId)
                     hasRelevantChange = true
                 } else if (entityId == current.overvoltageLimitEntityId ||
-                    (entityId.contains("voltage") && numVal in 200.0..300.0)) {
+                    (entityId.contains("overvoltage") && numVal in 200.0..300.0)) {
                     updated = updated.copy(overvoltageLimitV = numVal, overvoltageLimitEntityId = entityId)
                     hasRelevantChange = true
                 } else if (entityId == current.undervoltageLimitEntityId ||
@@ -2602,8 +2700,12 @@ class HomeAssistantRepositoryImpl(
                     updated = updated.copy(undervoltageLimitV = numVal, undervoltageLimitEntityId = entityId)
                     hasRelevantChange = true
                 } else if (entityId == current.tempLimitEntityId ||
-                    ((entityId.contains("temp") || entityId.contains("temperature")) && numVal in 40.0..120.0)) {
+                    ((entityId.contains("temp") || entityId.contains("temperature") || entityId.contains("high_temp")) && numVal in 40.0..120.0)) {
                     updated = updated.copy(tempLimitC = numVal, tempLimitEntityId = entityId)
+                    hasRelevantChange = true
+                } else if (entityId == current.powerLimitEntityId ||
+                    ((entityId.contains("electric_alarm") || entityId.contains("power")) && !entityId.contains("_set") && numVal in 5.0..50000.0)) {
+                    updated = updated.copy(powerLimitW = numVal, powerLimitEntityId = entityId)
                     hasRelevantChange = true
                 }
             }
