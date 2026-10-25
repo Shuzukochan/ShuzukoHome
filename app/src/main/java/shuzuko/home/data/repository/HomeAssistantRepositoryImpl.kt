@@ -508,19 +508,19 @@ class HomeAssistantRepositoryImpl(
                         detectedOvercurrentLimitA = stateNum
                         detectedOvercurrentLimitEntityId = fullEid
                     }
-                    if ((entityId.contains("overvoltage") || (entityId.contains("voltage") && (entityId.contains("high") || entityId.contains("upper") || entityId.contains("over")))) && !entityId.contains("_set") && stateNum in 200.0..300.0) {
+                    if ((entityId.contains("overvoltage") || (entityId.contains("voltage") && (entityId.contains("high") || entityId.contains("upper") || entityId.contains("over")))) && !entityId.contains("_set") && stateNum in 200.0..320.0) {
                         detectedOvervoltageLimitV = stateNum
                         detectedOvervoltageLimitEntityId = fullEid
                     }
-                    if ((entityId.contains("undervoltage") || (entityId.contains("voltage") && (entityId.contains("low") || entityId.contains("lower") || entityId.contains("under")))) && !entityId.contains("_set") && stateNum in 100.0..220.0) {
+                    if ((entityId.contains("undervoltage") || (entityId.contains("voltage") && (entityId.contains("low") || entityId.contains("lower") || entityId.contains("under")))) && !entityId.contains("_set") && stateNum in 60.0..240.0) {
                         detectedUndervoltageLimitV = stateNum
                         detectedUndervoltageLimitEntityId = fullEid
                     }
-                    if ((entityId.contains("temperature") || entityId.contains("temp") || fnLower.contains("nhiệt độ")) && (entityId.contains("limit") || entityId.contains("threshold") || entityId.contains("trip") || entityId.contains("alarm") || entityId.contains("high")) && !entityId.contains("_set") && stateNum in 40.0..120.0) {
+                    if ((entityId.contains("temperature") || entityId.contains("temp") || fnLower.contains("nhiệt độ")) && (entityId.contains("limit") || entityId.contains("threshold") || entityId.contains("trip") || entityId.contains("alarm") || entityId.contains("high")) && !entityId.contains("_set") && stateNum in 30.0..160.0) {
                         detectedTempLimitC = stateNum
                         detectedTempLimitEntityId = fullEid
                     }
-                    if ((entityId.contains("electric_alarm") || entityId.contains("power") || fnLower.contains("công suất")) && (entityId.contains("limit") || entityId.contains("threshold") || entityId.contains("trip") || entityId.contains("alarm")) && !entityId.contains("_set") && stateNum in 5.0..50000.0) {
+                    if ((entityId.contains("electric_alarm") || entityId.contains("power") || fnLower.contains("công suất")) && (entityId.contains("limit") || entityId.contains("threshold") || entityId.contains("trip") || entityId.contains("alarm")) && !entityId.contains("_set") && stateNum in 0.0..50000.0) {
                         detectedPowerLimitW = stateNum
                         detectedPowerLimitEntityId = fullEid
                     }
@@ -2692,19 +2692,19 @@ class HomeAssistantRepositoryImpl(
                     updated = updated.copy(overcurrentLimitA = numVal, overcurrentLimitEntityId = entityId)
                     hasRelevantChange = true
                 } else if (entityId == current.overvoltageLimitEntityId ||
-                    (entityId.contains("overvoltage") && numVal in 200.0..300.0)) {
+                    (entityId.contains("overvoltage") && numVal in 200.0..320.0)) {
                     updated = updated.copy(overvoltageLimitV = numVal, overvoltageLimitEntityId = entityId)
                     hasRelevantChange = true
                 } else if (entityId == current.undervoltageLimitEntityId ||
-                    (entityId.contains("undervoltage") && numVal in 100.0..220.0)) {
+                    (entityId.contains("undervoltage") && numVal in 60.0..240.0)) {
                     updated = updated.copy(undervoltageLimitV = numVal, undervoltageLimitEntityId = entityId)
                     hasRelevantChange = true
                 } else if (entityId == current.tempLimitEntityId ||
-                    ((entityId.contains("temp") || entityId.contains("temperature") || entityId.contains("high_temp")) && numVal in 40.0..120.0)) {
+                    ((entityId.contains("temp") || entityId.contains("temperature") || entityId.contains("high_temp")) && numVal in 30.0..160.0)) {
                     updated = updated.copy(tempLimitC = numVal, tempLimitEntityId = entityId)
                     hasRelevantChange = true
                 } else if (entityId == current.powerLimitEntityId ||
-                    ((entityId.contains("electric_alarm") || entityId.contains("power")) && !entityId.contains("_set") && numVal in 5.0..50000.0)) {
+                    ((entityId.contains("electric_alarm") || entityId.contains("power")) && !entityId.contains("_set") && numVal in 0.0..50000.0)) {
                     updated = updated.copy(powerLimitW = numVal, powerLimitEntityId = entityId)
                     hasRelevantChange = true
                 }

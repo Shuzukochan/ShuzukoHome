@@ -1687,7 +1687,7 @@ private fun FaultSettingsCard(
                                 entityId = powerData?.overvoltageLimitEntityId ?: "number.fault_setting_overvoltage_alarm",
                                 currentValue = overvoltage,
                                 unit = "V",
-                                min = 240.0,
+                                min = 220.0,
                                 max = 300.0,
                                 step = 1.0
                             )
@@ -1708,7 +1708,7 @@ private fun FaultSettingsCard(
                                 entityId = powerData?.undervoltageLimitEntityId ?: "number.fault_setting_undervoltage_alarm",
                                 currentValue = undervoltage,
                                 unit = "V",
-                                min = 140.0,
+                                min = 70.0,
                                 max = 220.0,
                                 step = 1.0
                             )
@@ -1738,7 +1738,7 @@ private fun FaultSettingsCard(
                                 currentValue = tempLimit,
                                 unit = "°C",
                                 min = 40.0,
-                                max = 100.0,
+                                max = 150.0,
                                 step = 1.0
                             )
                         )
@@ -1758,8 +1758,8 @@ private fun FaultSettingsCard(
                                 entityId = powerData?.powerLimitEntityId ?: "number.fault_setting_electric_alarm",
                                 currentValue = powerLimit,
                                 unit = "kW",
-                                min = 1.0,
-                                max = 50.0,
+                                min = 0.0,
+                                max = 26.0,
                                 step = 1.0
                             )
                         )
@@ -1870,7 +1870,7 @@ private fun FaultSettingEditDialog(
     onSaveNumber: (Double) -> Unit,
     onSaveOption: (String) -> Unit
 ) {
-    var numValue by remember(target) { mutableDoubleStateOf(target.currentValue) }
+    var numValue by remember(target) { mutableDoubleStateOf(target.currentValue.coerceIn(target.min, target.max)) }
     var selectedOption by remember(target) { mutableStateOf(target.currentOption) }
 
     AlertDialog(

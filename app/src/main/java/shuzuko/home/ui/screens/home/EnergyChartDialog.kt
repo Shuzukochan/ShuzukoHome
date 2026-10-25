@@ -1,7 +1,10 @@
 package shuzuko.home.ui.screens.home
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -74,6 +77,13 @@ fun EnergyChartDialog(
     onSyncHistory: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) } // 0: Theo ngày, 1: Theo tháng
+    var isSpinning by remember { mutableStateOf(false) }
+    val rotation by animateFloatAsState(
+        targetValue = if (isSpinning) 360f else 0f,
+        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+        finishedListener = { isSpinning = false },
+        label = "syncRotation"
+    )
     val surfaceColor = MaterialTheme.colorScheme.surface
     val cardColor = MaterialTheme.colorScheme.surfaceVariant
     val textPrimary = MaterialTheme.colorScheme.onBackground
@@ -163,38 +173,38 @@ fun EnergyChartDialog(
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = ElectricBlue.copy(alpha = 0.14f),
-                            modifier = Modifier.clickable { onSyncHistory() }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Sync,
-                                    contentDescription = null,
-                                    tint = ElectricBlue,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "Đồng bộ",
-                                    color = ElectricBlue,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-
+                        // Nút đồng bộ lịch sử dạng icon tròn hiện đại
                         Box(
                             modifier = Modifier
-                                .size(32.dp)
+                                .size(34.dp)
                                 .clip(CircleShape)
-                                .background(cardColor.copy(alpha = 0.8f))
+                                .background(cardColor.copy(alpha = 0.85f))
+                                .border(1.dp, ElectricBlue.copy(alpha = 0.35f), CircleShape)
+                                .clickable {
+                                    isSpinning = true
+                                    onSyncHistory()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Sync,
+                                contentDescription = "Đồng bộ dữ liệu",
+                                tint = CyanNeon,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .rotate(rotation)
+                            )
+                        }
+
+                        // Nút đóng hộp thoại
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(cardColor.copy(alpha = 0.85f))
+                                .border(1.dp, outlineBorder.copy(alpha = 0.6f), CircleShape)
                                 .clickable { onDismiss() },
                             contentAlignment = Alignment.Center
                         ) {
@@ -202,7 +212,7 @@ fun EnergyChartDialog(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = "Đóng",
                                 tint = textSecondary,
-                                modifier = Modifier.size(17.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
