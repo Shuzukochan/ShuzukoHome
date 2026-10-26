@@ -37,7 +37,6 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Sync
@@ -90,6 +89,7 @@ import shuzuko.home.ShuzukoApplication
 import shuzuko.home.domain.model.DailyEnergyRecord
 import shuzuko.home.domain.model.HaFaultSetting
 import shuzuko.home.domain.model.PowerMeterData
+import shuzuko.home.ui.components.HeaderSyncButton
 import shuzuko.home.ui.theme.CyanAccent
 import shuzuko.home.ui.theme.CyanNeon
 import shuzuko.home.ui.theme.ElectricBlue
@@ -179,7 +179,7 @@ fun HomeScreen(
             columns = GridCells.Fixed(2),
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -192,8 +192,7 @@ fun HomeScreen(
                     userName = userName,
                     isConnected = haConfig?.isConnected == true,
                     isSyncing = isSyncing,
-                    onSync = { refreshAllData() },
-                    onNavigateToSettings = onNavigateToSettings
+                    onSync = { refreshAllData() }
                 )
             }
 
@@ -506,12 +505,9 @@ private fun HomeHeader(
     userName: String,
     isConnected: Boolean,
     isSyncing: Boolean,
-    onSync: () -> Unit,
-    onNavigateToSettings: () -> Unit
+    onSync: () -> Unit
 ) {
     val textPrimary = MaterialTheme.colorScheme.onBackground
-    val surfaceColor = MaterialTheme.colorScheme.surfaceVariant
-    val borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
 
     Row(
         modifier = Modifier
@@ -547,42 +543,10 @@ private fun HomeHeader(
             }
         }
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(
-                onClick = onSync,
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(surfaceColor)
-                    .border(1.dp, borderColor, CircleShape)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Sync,
-                    contentDescription = "Làm mới dữ liệu",
-                    tint = if (isSyncing) CyanNeon else textPrimary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
-            IconButton(
-                onClick = onNavigateToSettings,
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(surfaceColor)
-                    .border(1.dp, borderColor, CircleShape)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = "Cài đặt",
-                    tint = textPrimary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
+        HeaderSyncButton(
+            isSyncing = isSyncing,
+            onSync = onSync
+        )
     }
 }
 

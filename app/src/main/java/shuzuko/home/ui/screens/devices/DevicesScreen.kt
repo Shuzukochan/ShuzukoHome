@@ -66,6 +66,7 @@ import shuzuko.home.ShuzukoApplication
 import shuzuko.home.domain.model.AirFryerData
 import shuzuko.home.domain.model.RouterData
 import shuzuko.home.domain.model.SmartLight
+import shuzuko.home.ui.components.HeaderSyncButton
 import shuzuko.home.ui.screens.home.LightDetailDialog
 import shuzuko.home.ui.theme.CyanAccent
 import shuzuko.home.ui.theme.CyanNeon
@@ -100,7 +101,7 @@ fun DevicesScreen() {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0C1017))
+            .background(MaterialTheme.colorScheme.background)
     ) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
@@ -121,39 +122,36 @@ fun DevicesScreen() {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Thiết bị thông minh",
                             fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onBackground
                         )
-                        Text(
-                            text = "${lights.size + 2} thiết bị đang quản lý",
-                            fontSize = 12.sp,
-                            color = Color(0xFF8F9CAE)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(top = 2.dp)
+                        ) {
+                            Text(
+                                text = "${lights.size + 2} thiết bị đang quản lý",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
 
-                    IconButton(
-                        onClick = {
+                    HeaderSyncButton(
+                        isSyncing = isSyncing,
+                        onSync = {
                             scope.launch {
                                 isSyncing = true
                                 haRepo.syncAll()
                                 isSyncing = false
                             }
-                        },
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF1E2433))
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Sync,
-                            contentDescription = "Đồng bộ",
-                            tint = if (isSyncing) CyanNeon else Color.White
-                        )
-                    }
+                        }
+                    )
                 }
             }
 

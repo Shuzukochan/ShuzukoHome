@@ -40,6 +40,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,6 +67,7 @@ import kotlinx.coroutines.launch
 import shuzuko.home.ShuzukoApplication
 import shuzuko.home.domain.model.MijiaScaleData
 import shuzuko.home.domain.model.ScaleWeightRecord
+import shuzuko.home.ui.components.HeaderSyncButton
 import shuzuko.home.ui.theme.CyanNeon
 import shuzuko.home.ui.theme.ElectricBlue
 import shuzuko.home.ui.theme.SuccessGreen
@@ -87,7 +89,6 @@ fun ScaleScreen(
     val data = scaleData ?: MijiaScaleData()
     val scrollState = rememberScrollState()
 
-    // Smooth continuous spin when syncing
     val infiniteTransition = rememberInfiniteTransition(label = "sync_spin")
     val spinAngle by infiniteTransition.animateFloat(
         initialValue = 0f,
@@ -102,7 +103,7 @@ fun ScaleScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0C1017))
+            .background(MaterialTheme.colorScheme.background)
     ) {
         Column(
             modifier = Modifier
@@ -110,24 +111,26 @@ fun ScaleScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .verticalScroll(scrollState)
-                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .padding(horizontal = 20.dp)
         ) {
             // Header Top Bar
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp, bottom = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Cân Mijia S400",
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onBackground
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(top = 3.dp)
+                        modifier = Modifier.padding(top = 2.dp)
                     ) {
                         Box(
                             modifier = Modifier
@@ -139,39 +142,26 @@ fun ScaleScreen(
                         Text(
                             text = "Đã đồng bộ từ Home Assistant",
                             fontSize = 12.sp,
-                            color = Color(0xFF8F9CAE)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.Medium
                         )
                     }
                 }
 
                 // Sync button to immediately refresh Home Assistant data
-                IconButton(
-                    onClick = {
-                        if (!isSyncing) {
-                            scope.launch {
-                                isSyncing = true
-                                haRepo.syncAll()
-                                isSyncing = false
-                            }
+                HeaderSyncButton(
+                    isSyncing = isSyncing,
+                    onSync = {
+                        scope.launch {
+                            isSyncing = true
+                            haRepo.syncAll()
+                            isSyncing = false
                         }
-                    },
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF181E2A))
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Sync,
-                        contentDescription = "Làm mới dữ liệu từ Home Assistant",
-                        tint = if (isSyncing) CyanNeon else Color.White,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .then(if (isSyncing) Modifier.rotate(spinAngle) else Modifier)
-                    )
-                }
+                    }
+                )
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             // User Switcher Pill
             Row(
