@@ -1,15 +1,7 @@
 package shuzuko.home.ui.screens.health
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,18 +20,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ShowChart
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.rounded.Accessibility
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FitnessCenter
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.MonitorWeight
+import androidx.compose.material.icons.rounded.PieChart
+import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -53,14 +46,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -68,8 +62,11 @@ import shuzuko.home.ShuzukoApplication
 import shuzuko.home.domain.model.MijiaScaleData
 import shuzuko.home.domain.model.ScaleWeightRecord
 import shuzuko.home.ui.components.HeaderSyncButton
+import shuzuko.home.ui.theme.CyanAccent
 import shuzuko.home.ui.theme.CyanNeon
 import shuzuko.home.ui.theme.ElectricBlue
+import shuzuko.home.ui.theme.EnergyAmber
+import shuzuko.home.ui.theme.ErrorRed
 import shuzuko.home.ui.theme.SuccessGreen
 
 @Composable
@@ -77,28 +74,18 @@ fun ScaleScreen(
     onNavigateBack: () -> Unit = {}
 ) {
     val haRepo = ShuzukoApplication.instance.homeAssistantRepository
-    val authRepo = ShuzukoApplication.instance.authRepository
     val scope = rememberCoroutineScope()
 
     val scaleData by haRepo.scaleDataFlow.collectAsState()
-    val user by authRepo.getCurrentUser().collectAsState(initial = null)
-
-    var showWeightReport by remember { mutableStateOf(false) }
     var isSyncing by remember { mutableStateOf(false) }
 
     val data = scaleData ?: MijiaScaleData()
     val scrollState = rememberScrollState()
 
-    val infiniteTransition = rememberInfiniteTransition(label = "sync_spin")
-    val spinAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "spin_angle"
-    )
+    val textPrimary = MaterialTheme.colorScheme.onBackground
+    val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val cardBg = MaterialTheme.colorScheme.surfaceVariant
+    val cardBorder = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
 
     Box(
         modifier = Modifier
@@ -113,7 +100,7 @@ fun ScaleScreen(
                 .verticalScroll(scrollState)
                 .padding(horizontal = 20.dp)
         ) {
-            // Header Top Bar
+            // 1. Header Top Bar (Đồng bộ kiểu dáng và vị trí với Điện Năng & Thiết Bị)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -126,7 +113,7 @@ fun ScaleScreen(
                         text = "Cân Mijia S400",
                         fontSize = 22.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onBackground
+                        color = textPrimary
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -142,13 +129,12 @@ fun ScaleScreen(
                         Text(
                             text = "Đã đồng bộ từ Home Assistant",
                             fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = textSecondary,
                             fontWeight = FontWeight.Medium
                         )
                     }
                 }
 
-                // Sync button to immediately refresh Home Assistant data
                 HeaderSyncButton(
                     isSyncing = isSyncing,
                     onSync = {
@@ -161,58 +147,9 @@ fun ScaleScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
-            // User Switcher Pill
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color(0xFF181E2A))
-                    .border(1.dp, Color(0xFF263042), RoundedCornerShape(20.dp))
-                    .clickable { /* Switch user */ }
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF242C3D)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Person,
-                        contentDescription = null,
-                        tint = CyanNeon,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Column {
-                    Text(
-                        text = user?.displayName?.ifBlank { "Shuzuko" } ?: "Shuzuko",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    Text(
-                        text = "Chạm để chuyển người dùng",
-                        fontSize = 10.sp,
-                        color = Color(0xFF8F9CAE)
-                    )
-                }
-                Spacer(modifier = Modifier.width(6.dp))
-                Icon(
-                    imageVector = Icons.Rounded.SwapHoriz,
-                    contentDescription = null,
-                    tint = CyanNeon,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(28.dp))
-
-            // Giant Hero Weight Display
+            // 2. Hero Weight Display (Cân nặng chính)
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -225,66 +162,100 @@ fun ScaleScreen(
 
                     Text(
                         text = "$intPart",
-                        fontSize = 72.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        fontSize = 68.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = textPrimary,
                         letterSpacing = (-2).sp
                     )
                     Text(
                         text = ".$decPart",
-                        fontSize = 46.sp,
+                        fontSize = 44.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        modifier = Modifier.padding(bottom = 6.dp)
+                        color = textPrimary,
+                        modifier = Modifier.padding(bottom = 5.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "kg",
                         fontSize = 22.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF8F9CAE),
-                        modifier = Modifier.padding(bottom = 14.dp)
+                        color = textSecondary,
+                        modifier = Modifier.padding(bottom = 12.dp)
                     )
                 }
 
-                // Date in dd/MM/yyyy HH:mm format
+                // Thời gian đo gần nhất
                 Text(
-                    text = data.formattedMeasuredTime,
+                    text = "Lần đo gần nhất: ${data.formattedMeasuredTime}",
                     fontSize = 13.sp,
-                    color = Color(0xFF8F9CAE)
+                    color = textSecondary
                 )
 
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-                Text(
-                    text = "${data.weightStatus} | Tăng ${data.weightChangeDiffKg}kg so với ${data.weightChangeDays} ngày trước",
-                    fontSize = 13.sp,
-                    color = Color(0xFFB0BDD0)
-                )
+                // Badge phân loại BMI chuẩn y tế
+                val (bmiStatusText, bmiBadgeColor) = when {
+                    data.bmi < 18.5 -> Pair("Thiếu cân", EnergyAmber)
+                    data.bmi < 24.0 -> Pair("Thể trạng chuẩn", SuccessGreen)
+                    else -> Pair("Thừa cân", ErrorRed)
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = bmiBadgeColor.copy(alpha = 0.12f),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, bmiBadgeColor.copy(alpha = 0.35f))
+                ) {
+                    Text(
+                        text = "$bmiStatusText • BMI ${data.bmi}",
+                        color = bmiBadgeColor,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
-            // Weight Trend Chart
+            // 3. Biểu đồ diễn biến cân nặng gần nhất
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF141924)),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF222B3D))
+                colors = CardDefaults.cardColors(containerColor = cardBg),
+                border = androidx.compose.foundation.BorderStroke(1.dp, cardBorder)
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
                 ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Lịch sử cân nặng",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = textPrimary
+                        )
+                        Text(
+                            text = "7 lần đo gần nhất",
+                            fontSize = 12.sp,
+                            color = textSecondary
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
                     WeightTrendChart(
                         records = data.trendHistory,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(130.dp)
+                            .height(120.dp)
                     )
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    // Dates row in dd/MM format
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -293,255 +264,310 @@ fun ScaleScreen(
                             Text(
                                 text = rec.dateLabel,
                                 fontSize = 11.sp,
-                                color = Color(0xFF6B788E)
+                                color = textSecondary
                             )
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
-            // Home Assistant Live Sync Status Card
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF181E2A)),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF263042))
-            ) {
+            // 4. Mục: Thành phần cơ thể (Body Composition Sensors từ Home Assistant)
+            Text(
+                text = "Thành phần cơ thể",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                color = textPrimary,
+                modifier = Modifier.padding(start = 2.dp, bottom = 12.dp)
+            )
+
+            // Lưới 2 cột cho các chỉ số thành phần cơ thể
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    SensorMetricCard(
+                        title = "Chỉ số BMI",
+                        value = "${data.bmi}",
+                        unit = "",
+                        status = if (data.bmi < 18.5) "Thấp" else if (data.bmi < 24.0) "Chuẩn" else "Cao",
+                        icon = Icons.Rounded.MonitorWeight,
+                        iconColor = CyanAccent,
                         modifier = Modifier.weight(1f)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(SuccessGreen.copy(alpha = 0.15f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = null,
-                                tint = SuccessGreen,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "Dữ liệu Home Assistant",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White
-                            )
-                            Text(
-                                text = "Lần cân gần nhất: ${data.formattedMeasuredTime}",
-                                fontSize = 11.sp,
-                                color = Color(0xFF8F9CAE)
-                            )
-                        }
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (isSyncing) ElectricBlue.copy(alpha = 0.2f) else Color(0xFF242C3D),
-                        modifier = Modifier.clickable(enabled = !isSyncing) {
-                            scope.launch {
-                                isSyncing = true
-                                haRepo.syncAll()
-                                isSyncing = false
-                            }
-                        }
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Sync,
-                                contentDescription = "Đồng bộ",
-                                tint = if (isSyncing) CyanNeon else Color.White,
-                                modifier = Modifier
-                                    .size(15.dp)
-                                    .then(if (isSyncing) Modifier.rotate(spinAngle) else Modifier)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = if (isSyncing) "Đang tải..." else "Làm mới",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color.White
-                            )
-                        }
-                    }
+                    )
+                    SensorMetricCard(
+                        title = "Tỷ lệ mỡ",
+                        value = "${data.bodyFatPercentage}",
+                        unit = "%",
+                        status = if (data.bodyFatPercentage < 10.0) "Thấp" else if (data.bodyFatPercentage < 22.0) "Chuẩn" else "Cao",
+                        icon = Icons.Rounded.PieChart,
+                        iconColor = EnergyAmber,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
-            }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Core Summary Metrics Card (BMI, Body fat %, Muscle mass)
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF181E2A)),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF263042))
-            ) {
-                Column(modifier = Modifier.padding(20.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(horizontalAlignment = Alignment.Start) {
-                            Text(
-                                text = "${data.bmi}",
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Text(
-                                text = "BMI",
-                                fontSize = 12.sp,
-                                color = Color(0xFF8F9CAE)
-                            )
-                        }
-
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = "${data.bodyFatPercentage}%",
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Text(
-                                text = "Tỷ lệ mỡ",
-                                fontSize = 12.sp,
-                                color = Color(0xFF8F9CAE)
-                            )
-                        }
-
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = "${data.muscleMassKg} kg",
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Text(
-                                text = "Khối lượng cơ",
-                                fontSize = 12.sp,
-                                color = Color(0xFF8F9CAE)
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(20.dp))
-
-                    // View Report Button
-                    Button(
-                        onClick = { showWeightReport = true },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp),
-                        shape = RoundedCornerShape(25.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF242C3D)
-                        )
-                    ) {
-                        Text(
-                            text = "Xem báo cáo chi tiết",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // History & Detailed Analysis Navigation Card
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .clickable { showWeightReport = true },
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF181E2A)),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF263042))
-            ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    SensorMetricCard(
+                        title = "Khối lượng cơ",
+                        value = "${data.muscleMassKg}",
+                        unit = "kg",
+                        status = "Chuẩn",
+                        icon = Icons.Rounded.FitnessCenter,
+                        iconColor = ElectricBlue,
                         modifier = Modifier.weight(1f)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(ElectricBlue.copy(alpha = 0.15f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ShowChart,
-                                contentDescription = null,
-                                tint = CyanNeon,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "Lịch sử đo & Báo cáo thể chất",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Text(
-                                text = "Chi tiết 12 chỉ số, ma trận thể hình & lời khuyên",
-                                fontSize = 12.sp,
-                                color = Color(0xFF8F9CAE)
-                            )
-                        }
-                    }
+                    )
+                    SensorMetricCard(
+                        title = "Khối lượng mỡ",
+                        value = "${data.fatMassKg}",
+                        unit = "kg",
+                        status = "Chuẩn",
+                        icon = Icons.Rounded.MonitorWeight,
+                        iconColor = EnergyAmber,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
 
-                    Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = null,
-                        tint = Color(0xFF8F9CAE),
-                        modifier = Modifier.size(20.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SensorMetricCard(
+                        title = "Nước trong cơ thể",
+                        value = "${data.bodyWaterPercentage}",
+                        unit = "%",
+                        subtitle = "${data.bodyWaterMassKg} kg",
+                        icon = Icons.Rounded.WaterDrop,
+                        iconColor = CyanNeon,
+                        modifier = Modifier.weight(1f)
+                    )
+                    SensorMetricCard(
+                        title = "Khối lượng đạm",
+                        value = "${data.proteinMassKg}",
+                        unit = "kg",
+                        subtitle = "${data.proteinPercentage}%",
+                        icon = Icons.Rounded.Restaurant,
+                        iconColor = Color(0xFF8B5CF6),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SensorMetricCard(
+                        title = "Khoáng chất xương",
+                        value = "${data.boneMineralMassKg}",
+                        unit = "kg",
+                        status = "Bình thường",
+                        icon = Icons.Rounded.Shield,
+                        iconColor = SuccessGreen,
+                        modifier = Modifier.weight(1f)
+                    )
+                    SensorMetricCard(
+                        title = "Trọng lượng không mỡ",
+                        value = "${data.fatFreeBodyWeightKg}",
+                        unit = "kg",
+                        status = "Chuẩn",
+                        icon = Icons.Rounded.Accessibility,
+                        iconColor = CyanAccent,
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
 
-            // Bottom padding for floating navigation bar
-            Spacer(modifier = Modifier.height(96.dp))
-        }
+            Spacer(modifier = Modifier.height(24.dp))
 
-        // Detailed Weight Report Dialog/Screen
-        if (showWeightReport) {
-            WeightReportDialog(
-                scaleData = data,
-                userName = user?.displayName ?: "Shuzuko",
-                onDismiss = { showWeightReport = false }
+            // 5. Mục: Chỉ số sinh trắc & Vận hành (Biometrics & Diagnostics Sensors từ Home Assistant)
+            Text(
+                text = "Chỉ số sinh trắc & Vận hành",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                color = textPrimary,
+                modifier = Modifier.padding(start = 2.dp, bottom = 12.dp)
             )
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SensorMetricCard(
+                        title = "Mỡ nội tạng",
+                        value = "${data.visceralFatRating}",
+                        unit = "cấp",
+                        status = if (data.visceralFatRating <= 9) "Tốt" else "Cảnh báo",
+                        icon = Icons.Rounded.Shield,
+                        iconColor = if (data.visceralFatRating <= 9) SuccessGreen else EnergyAmber,
+                        modifier = Modifier.weight(1f)
+                    )
+                    SensorMetricCard(
+                        title = "Trao đổi chất (BMR)",
+                        value = "${data.bmrKcal}",
+                        unit = "kcal",
+                        status = "Bình thường",
+                        icon = Icons.Rounded.LocalFireDepartment,
+                        iconColor = Color(0xFFFF5252),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SensorMetricCard(
+                        title = "Nhịp tim tĩnh",
+                        value = "${data.heartRateBpm}",
+                        unit = "bpm",
+                        status = "Bình thường",
+                        icon = Icons.Rounded.Favorite,
+                        iconColor = Color(0xFFFF2D55),
+                        modifier = Modifier.weight(1f)
+                    )
+                    SensorMetricCard(
+                        title = "Trở kháng cơ thể",
+                        value = String.format(java.util.Locale.US, "%.0f", data.impedance),
+                        unit = "Ω",
+                        status = "Bình thường",
+                        icon = Icons.Rounded.Bolt,
+                        iconColor = CyanNeon,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            // Nguồn dữ liệu ghi chú
+            Text(
+                text = "Dữ liệu được cập nhật từ cảm biến Home Assistant • Cân Mijia S400",
+                fontSize = 11.5.sp,
+                color = textSecondary.copy(alpha = 0.8f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            // Khoảng trống dưới cùng tránh bị che bởi Floating Navigation Dock
+            Spacer(modifier = Modifier.height(96.dp))
         }
     }
 }
 
+/**
+ * Thẻ hiển thị một chỉ số cảm biến từ Home Assistant
+ */
+@Composable
+private fun SensorMetricCard(
+    title: String,
+    value: String,
+    unit: String,
+    status: String? = null,
+    subtitle: String? = null,
+    icon: ImageVector,
+    iconColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val cardBg = MaterialTheme.colorScheme.surfaceVariant
+    val cardBorder = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+    val textPrimary = MaterialTheme.colorScheme.onBackground
+    val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = cardBg),
+        border = androidx.compose.foundation.BorderStroke(1.dp, cardBorder)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(iconColor.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = iconColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                if (!status.isNullOrBlank()) {
+                    val statusColor = when (status) {
+                        "Tốt", "Chuẩn", "Bình thường" -> SuccessGreen
+                        "Thấp", "Cảnh báo" -> EnergyAmber
+                        "Cao" -> ErrorRed
+                        else -> CyanAccent
+                    }
+                    Text(
+                        text = status,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = statusColor
+                    )
+                } else if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = textSecondary
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = title,
+                fontSize = 12.sp,
+                color = textSecondary,
+                maxLines = 1
+            )
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Row(
+                verticalAlignment = Alignment.Bottom
+            ) {
+                Text(
+                    text = value,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = textPrimary
+                )
+                if (unit.isNotBlank()) {
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text(
+                        text = unit,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = textSecondary,
+                        modifier = Modifier.padding(bottom = 2.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Biểu đồ vẽ xu hướng cân nặng
+ */
 @Composable
 private fun WeightTrendChart(
     records: List<ScaleWeightRecord>,
@@ -564,7 +590,7 @@ private fun WeightTrendChart(
             Offset(x, y)
         }
 
-        // Draw horizontal grid lines
+        // Đường kẻ ngang mờ
         for (i in 0..3) {
             val y = h * (i / 3f)
             drawLine(
@@ -575,7 +601,7 @@ private fun WeightTrendChart(
             )
         }
 
-        // Draw gradient fill under curve
+        // Vùng đổ bóng gradient dưới đường cong
         val fillPath = Path().apply {
             moveTo(points.first().x, h)
             points.forEach { lineTo(it.x, it.y) }
@@ -589,7 +615,7 @@ private fun WeightTrendChart(
             )
         )
 
-        // Draw smooth line
+        // Đường cong mượt mà
         val strokePath = Path().apply {
             moveTo(points.first().x, points.first().y)
             for (i in 0 until points.size - 1) {
@@ -605,16 +631,16 @@ private fun WeightTrendChart(
             style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
         )
 
-        // Draw glowing point at the last reading (current weight)
+        // Điểm sáng nổi bật ở lần đo cuối cùng
         val lastPoint = points.last()
         drawCircle(
-            color = CyanNeon.copy(alpha = 0.3f),
-            radius = 12.dp.toPx(),
+            color = CyanNeon.copy(alpha = 0.35f),
+            radius = 11.dp.toPx(),
             center = lastPoint
         )
         drawCircle(
             color = Color.White,
-            radius = 5.dp.toPx(),
+            radius = 4.5f.dp.toPx(),
             center = lastPoint
         )
     }

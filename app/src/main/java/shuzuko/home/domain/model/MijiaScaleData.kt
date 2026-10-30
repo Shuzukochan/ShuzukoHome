@@ -33,6 +33,7 @@ data class MijiaScaleData(
     val bodyAgeYears: Int = 19,
     val fatFreeBodyWeightKg: Double = 48.5,
     val heartRateBpm: Int = 78,
+    val impedance: Double = 500.0,
     val bodyType: String = "Lean",
     val bodyTypeVi: String = "Mảnh mai",
     val standardWeightKg: Double = 62.3,

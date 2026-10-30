@@ -1414,12 +1414,15 @@ class HomeAssistantRepositoryImpl(
         var weight: Double? = null
         var impedance: Double? = null
         var bodyFat: Double? = null
+        var bmiFromHa: Double? = null
         var muscle: Double? = null
         var water: Double? = null
         var protein: Double? = null
         var bone: Double? = null
         var visceral: Int? = null
         var heartRate: Int? = null
+        var bmrFromHa: Int? = null
+        var fatFreeFromHa: Double? = null
         var timestampStr: String? = null
 
         for (i in 0 until jsonArray.length()) {
@@ -1435,6 +1438,21 @@ class HomeAssistantRepositoryImpl(
                     entityId.contains("body_composition") || friendlyName.contains("cân") || friendlyName.contains("scale")
 
             if (isScaleRelated) {
+                // Đọc từ attributes nếu entity gộp dữ liệu
+                if (attrs.has("weight") && attrs.optDouble("weight") > 10.0) weight = attrs.optDouble("weight")
+                if (attrs.has("impedance")) impedance = attrs.optDouble("impedance")
+                if (attrs.has("body_fat")) bodyFat = attrs.optDouble("body_fat")
+                if (attrs.has("bmi")) bmiFromHa = attrs.optDouble("bmi")
+                if (attrs.has("muscle")) muscle = attrs.optDouble("muscle")
+                if (attrs.has("water")) water = attrs.optDouble("water")
+                if (attrs.has("protein")) protein = attrs.optDouble("protein")
+                if (attrs.has("bone_mass")) bone = attrs.optDouble("bone_mass")
+                if (attrs.has("visceral_fat")) visceral = attrs.optInt("visceral_fat")
+                if (attrs.has("heart_rate")) heartRate = attrs.optInt("heart_rate")
+                if (attrs.has("bmr")) bmrFromHa = attrs.optInt("bmr")
+                if (attrs.has("lean_mass")) fatFreeFromHa = attrs.optDouble("lean_mass")
+
+                // Đọc từ entity sensor riêng lẻ
                 if (stateNum != null && stateNum > 10.0 && stateNum < 250.0 && (unit == "kg" || entityId.contains("weight") || friendlyName.contains("cân nặng") || friendlyName.contains("weight"))) {
                     weight = stateNum
                     val lastChanged = entity.optString("last_changed", "")
@@ -1450,11 +1468,14 @@ class HomeAssistantRepositoryImpl(
                         } catch (_: Exception) {}
                     }
                 }
-                if (stateNum != null && (entityId.contains("impedance") || friendlyName.contains("trở kháng"))) {
+                if (stateNum != null && (entityId.contains("impedance") || friendlyName.contains("trở kháng") || unit == "ohm" || unit == "ω")) {
                     impedance = stateNum
                 }
                 if (stateNum != null && (entityId.contains("body_fat") || friendlyName.contains("mỡ") || friendlyName.contains("fat"))) {
                     bodyFat = stateNum
+                }
+                if (stateNum != null && (entityId.contains("bmi") || friendlyName.contains("bmi"))) {
+                    bmiFromHa = stateNum
                 }
                 if (stateNum != null && (entityId.contains("muscle") || friendlyName.contains("cơ"))) {
                     muscle = stateNum
@@ -1471,8 +1492,14 @@ class HomeAssistantRepositoryImpl(
                 if (stateNum != null && (entityId.contains("visceral") || friendlyName.contains("nội tạng"))) {
                     visceral = stateNum.toInt()
                 }
-                if (stateNum != null && (entityId.contains("heart_rate") || friendlyName.contains("nhịp tim"))) {
+                if (stateNum != null && (entityId.contains("heart_rate") || friendlyName.contains("nhịp tim") || unit == "bpm")) {
                     heartRate = stateNum.toInt()
+                }
+                if (stateNum != null && (entityId.contains("bmr") || friendlyName.contains("chuyển hóa") || friendlyName.contains("trao đổi chất") || unit == "kcal")) {
+                    bmrFromHa = stateNum.toInt()
+                }
+                if (stateNum != null && (entityId.contains("lean_mass") || entityId.contains("fat_free") || friendlyName.contains("không mỡ"))) {
+                    fatFreeFromHa = stateNum
                 }
             }
         }
@@ -1480,16 +1507,18 @@ class HomeAssistantRepositoryImpl(
         val finalWeight = weight ?: current.weightKg
         val finalTime = timestampStr ?: current.lastMeasuredTime
 
-        // Tính toán các chỉ số cơ thể chuẩn xác theo thuật toán Mijia S400
         val heightM = 1.69
-        val calcBmi = Math.round((finalWeight / (heightM * heightM)) * 10.0) / 10.0
+        val calcBmi = bmiFromHa ?: (Math.round((finalWeight / (heightM * heightM)) * 10.0) / 10.0)
         val finalFatPct = bodyFat ?: current.bodyFatPercentage
-        val finalMuscleKg = muscle ?: (finalWeight * (current.musclePercentage / 100.0))
-        val finalWaterKg = water ?: (finalWeight * (current.bodyWaterPercentage / 100.0))
-        val finalProteinKg = protein ?: (finalWeight * (current.proteinPercentage / 100.0))
+        val finalMuscleKg = muscle ?: current.muscleMassKg
+        val finalWaterPct = water ?: current.bodyWaterPercentage
+        val finalProteinKg = protein ?: current.proteinMassKg
         val finalBoneKg = bone ?: current.boneMineralMassKg
         val finalVisceral = visceral ?: current.visceralFatRating
         val finalHeartRate = heartRate ?: current.heartRateBpm
+        val finalImpedance = impedance ?: current.impedance
+        val finalBmr = bmrFromHa ?: current.bmrKcal
+        val finalFatFreeKg = fatFreeFromHa ?: (Math.round((finalWeight * (1.0 - (finalFatPct / 100.0))) * 10.0) / 10.0)
 
         val status = if (calcBmi < 18.5) "Thiếu cân" else if (calcBmi < 24.0) "Bình thường" else "Thừa cân"
         val statusEn = if (calcBmi < 18.5) "Under" else if (calcBmi < 24.0) "Standard" else "Overweight"
@@ -1502,12 +1531,16 @@ class HomeAssistantRepositoryImpl(
             bmi = calcBmi,
             bodyFatPercentage = finalFatPct,
             muscleMassKg = Math.round(finalMuscleKg * 10.0) / 10.0,
-            bodyWaterMassKg = Math.round(finalWaterKg * 10.0) / 10.0,
+            bodyWaterPercentage = finalWaterPct,
+            bodyWaterMassKg = Math.round(finalWeight * (finalWaterPct / 100.0) * 10.0) / 10.0,
             fatMassKg = Math.round(finalWeight * (finalFatPct / 100.0) * 10.0) / 10.0,
             boneMineralMassKg = finalBoneKg,
             proteinMassKg = Math.round(finalProteinKg * 10.0) / 10.0,
             visceralFatRating = finalVisceral,
             heartRateBpm = finalHeartRate,
+            impedance = finalImpedance,
+            bmrKcal = finalBmr,
+            fatFreeBodyWeightKg = finalFatFreeKg,
             isConnected = true
         )
     }
