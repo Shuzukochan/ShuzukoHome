@@ -452,15 +452,21 @@ class PreferencesManager(context: Context) {
                 proteinMassKg = json.optDouble("proteinMassKg", 10.0),
                 musclePercentage = json.optDouble("musclePercentage", 88.1),
                 bodyWaterPercentage = json.optDouble("bodyWaterPercentage", 67.9),
-                proteinPercentage = json.optDouble("proteinPercentage", 19.2),
+                extracellularWaterKg = json.optDouble("extracellularWaterKg", 13.8),
+                intracellularWaterKg = json.optDouble("intracellularWaterKg", 21.6),
+                ecwTbwRatio = json.optDouble("ecwTbwRatio", 0.39),
+                proteinPercentage = json.optDouble("proteinPercentage", 19.8),
                 boneMineralPercentage = json.optDouble("boneMineralPercentage", 5.0),
                 skeletalMuscleMassKg = json.optDouble("skeletalMuscleMassKg", 25.6),
+                bodyCellMassKg = json.optDouble("bodyCellMassKg", 32.5),
                 visceralFatRating = json.optInt("visceralFatRating", 1),
                 bmrKcal = json.optInt("bmrKcal", 1418),
+                metabolicAge = json.optInt("metabolicAge", 19),
                 waistToHipRatio = json.optDouble("waistToHipRatio", 1.0),
                 bodyAgeYears = json.optInt("bodyAgeYears", 19),
                 fatFreeBodyWeightKg = json.optDouble("fatFreeBodyWeightKg", 48.5),
                 heartRateBpm = json.optInt("heartRateBpm", 78),
+                impedance = json.optDouble("impedance", 500.0),
                 bodyType = json.optString("bodyType", "Lean"),
                 bodyTypeVi = json.optString("bodyTypeVi", "Mảnh mai"),
                 standardWeightKg = json.optDouble("standardWeightKg", 62.3),
@@ -495,15 +501,21 @@ class PreferencesManager(context: Context) {
                 put("proteinMassKg", data.proteinMassKg)
                 put("musclePercentage", data.musclePercentage)
                 put("bodyWaterPercentage", data.bodyWaterPercentage)
+                put("extracellularWaterKg", data.extracellularWaterKg)
+                put("intracellularWaterKg", data.intracellularWaterKg)
+                put("ecwTbwRatio", data.ecwTbwRatio)
                 put("proteinPercentage", data.proteinPercentage)
                 put("boneMineralPercentage", data.boneMineralPercentage)
                 put("skeletalMuscleMassKg", data.skeletalMuscleMassKg)
+                put("bodyCellMassKg", data.bodyCellMassKg)
                 put("visceralFatRating", data.visceralFatRating)
                 put("bmrKcal", data.bmrKcal)
+                put("metabolicAge", data.metabolicAge)
                 put("waistToHipRatio", data.waistToHipRatio)
                 put("bodyAgeYears", data.bodyAgeYears)
                 put("fatFreeBodyWeightKg", data.fatFreeBodyWeightKg)
                 put("heartRateBpm", data.heartRateBpm)
+                put("impedance", data.impedance)
                 put("bodyType", data.bodyType)
                 put("bodyTypeVi", data.bodyTypeVi)
                 put("standardWeightKg", data.standardWeightKg)

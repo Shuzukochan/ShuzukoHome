@@ -24,11 +24,17 @@ import androidx.compose.material.icons.rounded.Accessibility
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FitnessCenter
+import androidx.compose.material.icons.rounded.Grain
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MonitorWeight
+import androidx.compose.material.icons.rounded.Opacity
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Timelapse
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -149,7 +155,7 @@ fun ScaleScreen(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // 2. Hero Weight Display (Cân nặng chính)
+            // 2. Hero Weight Display (Cân nặng chính & Thông tin tổng quan)
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -191,27 +197,64 @@ fun ScaleScreen(
                     color = textSecondary
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
-                // Badge phân loại BMI chuẩn y tế
-                val (bmiStatusText, bmiBadgeColor) = when {
-                    data.bmi < 18.5 -> Pair("Thiếu cân", EnergyAmber)
-                    data.bmi < 24.0 -> Pair("Thể trạng chuẩn", SuccessGreen)
-                    else -> Pair("Thừa cân", ErrorRed)
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = bmiBadgeColor.copy(alpha = 0.12f),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, bmiBadgeColor.copy(alpha = 0.35f))
+                // Các nhãn trạng thái tổng quan (BMI & Điểm thể chất & Thể trạng)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "$bmiStatusText • BMI ${data.bmi}",
-                        color = bmiBadgeColor,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                    )
+                    val (bmiStatusText, bmiBadgeColor) = when {
+                        data.bmi < 18.5 -> Pair("Thiếu cân", EnergyAmber)
+                        data.bmi < 24.0 -> Pair("Chuẩn", SuccessGreen)
+                        else -> Pair("Thừa cân", ErrorRed)
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = bmiBadgeColor.copy(alpha = 0.12f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, bmiBadgeColor.copy(alpha = 0.35f))
+                    ) {
+                        Text(
+                            text = "BMI ${data.bmi} • $bmiStatusText",
+                            color = bmiBadgeColor,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+
+                    if (data.bodyScore > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = CyanAccent.copy(alpha = 0.12f),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, CyanAccent.copy(alpha = 0.35f))
+                        ) {
+                            Text(
+                                text = "Điểm: ${data.bodyScore}",
+                                color = CyanAccent,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+
+                    if (data.bodyTypeVi.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = ElectricBlue.copy(alpha = 0.12f),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, ElectricBlue.copy(alpha = 0.35f))
+                        ) {
+                            Text(
+                                text = data.bodyTypeVi,
+                                color = ElectricBlue,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -273,41 +316,18 @@ fun ScaleScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // 4. Mục: Thành phần cơ thể (Body Composition Sensors từ Home Assistant)
+            // =========================================================================
+            // --- NHÓM 1: CƠ & KHỐI LƯỢNG TẾ BÀO (MUSCLES & CELLULAR MASS) ---
+            // =========================================================================
             Text(
-                text = "Thành phần cơ thể",
-                fontSize = 17.sp,
+                text = "Cơ bắp & Khối lượng tế bào",
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 color = textPrimary,
                 modifier = Modifier.padding(start = 2.dp, bottom = 12.dp)
             )
 
-            // Lưới 2 cột cho các chỉ số thành phần cơ thể
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    SensorMetricCard(
-                        title = "Chỉ số BMI",
-                        value = "${data.bmi}",
-                        unit = "",
-                        status = if (data.bmi < 18.5) "Thấp" else if (data.bmi < 24.0) "Chuẩn" else "Cao",
-                        icon = Icons.Rounded.MonitorWeight,
-                        iconColor = CyanAccent,
-                        modifier = Modifier.weight(1f)
-                    )
-                    SensorMetricCard(
-                        title = "Tỷ lệ mỡ",
-                        value = "${data.bodyFatPercentage}",
-                        unit = "%",
-                        status = if (data.bodyFatPercentage < 10.0) "Thấp" else if (data.bodyFatPercentage < 22.0) "Chuẩn" else "Cao",
-                        icon = Icons.Rounded.PieChart,
-                        iconColor = EnergyAmber,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -316,44 +336,20 @@ fun ScaleScreen(
                         title = "Khối lượng cơ",
                         value = "${data.muscleMassKg}",
                         unit = "kg",
-                        status = "Chuẩn",
+                        status = "Muscle Mass",
                         icon = Icons.Rounded.FitnessCenter,
                         iconColor = ElectricBlue,
                         modifier = Modifier.weight(1f)
                     )
                     SensorMetricCard(
-                        title = "Khối lượng mỡ",
-                        value = "${data.fatMassKg}",
+                        title = "Khối lượng cơ xương",
+                        value = "${data.skeletalMuscleMassKg}",
                         unit = "kg",
-                        status = "Chuẩn",
-                        icon = Icons.Rounded.MonitorWeight,
-                        iconColor = EnergyAmber,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    SensorMetricCard(
-                        title = "Nước trong cơ thể",
-                        value = "${data.bodyWaterPercentage}",
-                        unit = "%",
-                        subtitle = "${data.bodyWaterMassKg} kg",
-                        icon = Icons.Rounded.WaterDrop,
+                        status = "Skeletal Muscle",
+                        icon = Icons.Rounded.Accessibility,
                         iconColor = CyanNeon,
                         modifier = Modifier.weight(1f)
                     )
-                    SensorMetricCard(
-                        title = "Khối lượng đạm",
-                        value = "${data.proteinMassKg}",
-                        unit = "kg",
-                        subtitle = "${data.proteinPercentage}%",
-                        icon = Icons.Rounded.Restaurant,
-                        iconColor = Color(0xFF8B5CF6),
-                        modifier = Modifier.weight(1f)
-                    )
                 }
 
                 Row(
@@ -361,21 +357,21 @@ fun ScaleScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     SensorMetricCard(
-                        title = "Khoáng chất xương",
-                        value = "${data.boneMineralMassKg}",
+                        title = "Khối lượng tế bào",
+                        value = "${data.bodyCellMassKg}",
                         unit = "kg",
-                        status = "Bình thường",
-                        icon = Icons.Rounded.Shield,
-                        iconColor = SuccessGreen,
+                        status = "Body Cell Mass",
+                        icon = Icons.Rounded.Grain,
+                        iconColor = Color(0xFF10B981),
                         modifier = Modifier.weight(1f)
                     )
                     SensorMetricCard(
-                        title = "Trọng lượng không mỡ",
-                        value = "${data.fatFreeBodyWeightKg}",
-                        unit = "kg",
-                        status = "Chuẩn",
-                        icon = Icons.Rounded.Accessibility,
-                        iconColor = CyanAccent,
+                        title = "Tỷ lệ đạm (Protein)",
+                        value = "${data.proteinPercentage}",
+                        unit = "%",
+                        status = "Protein",
+                        icon = Icons.Rounded.Restaurant,
+                        iconColor = Color(0xFF8B5CF6),
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -383,10 +379,12 @@ fun ScaleScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // 5. Mục: Chỉ số sinh trắc & Vận hành (Biometrics & Diagnostics Sensors từ Home Assistant)
+            // =========================================================================
+            // --- NHÓM 2: LƯỢNG NƯỚC & MỠ CƠ THỂ (HYDRATION & BODY FAT) ---
+            // =========================================================================
             Text(
-                text = "Chỉ số sinh trắc & Vận hành",
-                fontSize = 17.sp,
+                text = "Lượng nước & Mỡ cơ thể",
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 color = textPrimary,
                 modifier = Modifier.padding(start = 2.dp, bottom = 12.dp)
@@ -397,6 +395,126 @@ fun ScaleScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    SensorMetricCard(
+                        title = "Tỷ lệ mỡ cơ thể",
+                        value = "${data.bodyFatPercentage}",
+                        unit = "%",
+                        status = "Body Fat",
+                        icon = Icons.Rounded.PieChart,
+                        iconColor = EnergyAmber,
+                        modifier = Modifier.weight(1f)
+                    )
+                    SensorMetricCard(
+                        title = "Nước toàn cơ thể",
+                        value = "${data.bodyWaterPercentage}",
+                        unit = "%",
+                        status = "TBW",
+                        icon = Icons.Rounded.WaterDrop,
+                        iconColor = CyanNeon,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SensorMetricCard(
+                        title = "Nước ngoài tế bào",
+                        value = "${data.extracellularWaterKg}",
+                        unit = "L",
+                        status = "ECW",
+                        icon = Icons.Rounded.Opacity,
+                        iconColor = CyanAccent,
+                        modifier = Modifier.weight(1f)
+                    )
+                    SensorMetricCard(
+                        title = "Nước trong tế bào",
+                        value = "${data.intracellularWaterKg}",
+                        unit = "L",
+                        status = "ICW",
+                        icon = Icons.Rounded.WaterDrop,
+                        iconColor = ElectricBlue,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SensorMetricCard(
+                        title = "Tỷ lệ ECW / TBW",
+                        value = "${data.ecwTbwRatio}",
+                        unit = "",
+                        status = if (data.ecwTbwRatio in 0.36..0.40) "Chuẩn" else "Cần theo dõi",
+                        icon = Icons.Rounded.Speed,
+                        iconColor = if (data.ecwTbwRatio in 0.36..0.40) SuccessGreen else EnergyAmber,
+                        modifier = Modifier.weight(1f)
+                    )
+                    SensorMetricCard(
+                        title = "Khoáng chất xương",
+                        value = "${data.boneMineralMassKg}",
+                        unit = "kg",
+                        status = "Bone Mass",
+                        icon = Icons.Rounded.Shield,
+                        iconColor = SuccessGreen,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // =========================================================================
+            // --- NHÓM 3: SINH TRẮC & CHỈ SỐ CHUYỂN HÓA (BIOMETRICS & METABOLISM) ---
+            // =========================================================================
+            Text(
+                text = "Sinh trắc & Chỉ số chuyển hóa",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                color = textPrimary,
+                modifier = Modifier.padding(start = 2.dp, bottom = 12.dp)
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SensorMetricCard(
+                        title = "Điểm thể chất",
+                        value = "${data.bodyScore}",
+                        unit = "điểm",
+                        status = "Body Score",
+                        icon = Icons.Rounded.Star,
+                        iconColor = Color(0xFFFFD600),
+                        modifier = Modifier.weight(1f)
+                    )
+                    SensorMetricCard(
+                        title = "Tuổi trao đổi chất",
+                        value = "${data.metabolicAge}",
+                        unit = "tuổi",
+                        status = "Metabolic Age",
+                        icon = Icons.Rounded.Timelapse,
+                        iconColor = CyanAccent,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SensorMetricCard(
+                        title = "Thể trạng cơ thể",
+                        value = data.bodyTypeVi,
+                        unit = "",
+                        status = "Body Type",
+                        icon = Icons.Rounded.Person,
+                        iconColor = ElectricBlue,
+                        modifier = Modifier.weight(1f)
+                    )
                     SensorMetricCard(
                         title = "Mỡ nội tạng",
                         value = "${data.visceralFatRating}",
@@ -406,13 +524,28 @@ fun ScaleScreen(
                         iconColor = if (data.visceralFatRating <= 9) SuccessGreen else EnergyAmber,
                         modifier = Modifier.weight(1f)
                     )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     SensorMetricCard(
                         title = "Trao đổi chất (BMR)",
                         value = "${data.bmrKcal}",
                         unit = "kcal",
-                        status = "Bình thường",
+                        status = "BMR",
                         icon = Icons.Rounded.LocalFireDepartment,
                         iconColor = Color(0xFFFF5252),
+                        modifier = Modifier.weight(1f)
+                    )
+                    SensorMetricCard(
+                        title = "Trọng lượng không mỡ",
+                        value = "${data.fatFreeBodyWeightKg}",
+                        unit = "kg",
+                        status = "Fat-Free Mass",
+                        icon = Icons.Rounded.MonitorWeight,
+                        iconColor = CyanAccent,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -425,7 +558,7 @@ fun ScaleScreen(
                         title = "Nhịp tim tĩnh",
                         value = "${data.heartRateBpm}",
                         unit = "bpm",
-                        status = "Bình thường",
+                        status = "Heart Rate",
                         icon = Icons.Rounded.Favorite,
                         iconColor = Color(0xFFFF2D55),
                         modifier = Modifier.weight(1f)
@@ -434,7 +567,7 @@ fun ScaleScreen(
                         title = "Trở kháng cơ thể",
                         value = String.format(java.util.Locale.US, "%.0f", data.impedance),
                         unit = "Ω",
-                        status = "Bình thường",
+                        status = "Impedance",
                         icon = Icons.Rounded.Bolt,
                         iconColor = CyanNeon,
                         modifier = Modifier.weight(1f)
@@ -446,7 +579,7 @@ fun ScaleScreen(
 
             // Nguồn dữ liệu ghi chú
             Text(
-                text = "Dữ liệu được cập nhật từ cảm biến Home Assistant • Cân Mijia S400",
+                text = "Dữ liệu được cập nhật trực tiếp từ cảm biến Home Assistant • Cân Mijia S400",
                 fontSize = 11.5.sp,
                 color = textSecondary.copy(alpha = 0.8f),
                 textAlign = TextAlign.Center,
@@ -468,7 +601,6 @@ private fun SensorMetricCard(
     value: String,
     unit: String,
     status: String? = null,
-    subtitle: String? = null,
     icon: ImageVector,
     iconColor: Color,
     modifier: Modifier = Modifier
@@ -510,22 +642,15 @@ private fun SensorMetricCard(
                 if (!status.isNullOrBlank()) {
                     val statusColor = when (status) {
                         "Tốt", "Chuẩn", "Bình thường" -> SuccessGreen
-                        "Thấp", "Cảnh báo" -> EnergyAmber
+                        "Thấp", "Cảnh báo", "Cần theo dõi" -> EnergyAmber
                         "Cao" -> ErrorRed
-                        else -> CyanAccent
+                        else -> MaterialTheme.colorScheme.primary
                     }
                     Text(
                         text = status,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = statusColor
-                    )
-                } else if (!subtitle.isNullOrBlank()) {
-                    Text(
-                        text = subtitle,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = textSecondary
                     )
                 }
             }
@@ -546,7 +671,7 @@ private fun SensorMetricCard(
             ) {
                 Text(
                     text = value,
-                    fontSize = 20.sp,
+                    fontSize = 19.sp,
                     fontWeight = FontWeight.Bold,
                     color = textPrimary
                 )

@@ -1416,12 +1416,20 @@ class HomeAssistantRepositoryImpl(
         var bodyFat: Double? = null
         var bmiFromHa: Double? = null
         var muscle: Double? = null
+        var skeletalMuscle: Double? = null
+        var bodyCellMass: Double? = null
         var water: Double? = null
+        var extracellularWater: Double? = null
+        var intracellularWater: Double? = null
+        var ecwTbwRatio: Double? = null
         var protein: Double? = null
         var bone: Double? = null
         var visceral: Int? = null
         var heartRate: Int? = null
         var bmrFromHa: Int? = null
+        var metabolicAge: Int? = null
+        var bodyScore: Int? = null
+        var bodyType: String? = null
         var fatFreeFromHa: Double? = null
         var timestampStr: String? = null
 
@@ -1443,13 +1451,21 @@ class HomeAssistantRepositoryImpl(
                 if (attrs.has("impedance")) impedance = attrs.optDouble("impedance")
                 if (attrs.has("body_fat")) bodyFat = attrs.optDouble("body_fat")
                 if (attrs.has("bmi")) bmiFromHa = attrs.optDouble("bmi")
-                if (attrs.has("muscle")) muscle = attrs.optDouble("muscle")
-                if (attrs.has("water")) water = attrs.optDouble("water")
+                if (attrs.has("muscle_mass")) muscle = attrs.optDouble("muscle_mass")
+                if (attrs.has("skeletal_muscle_mass")) skeletalMuscle = attrs.optDouble("skeletal_muscle_mass")
+                if (attrs.has("body_cell_mass")) bodyCellMass = attrs.optDouble("body_cell_mass")
+                if (attrs.has("water") || attrs.has("tbw")) water = attrs.optDouble("water", attrs.optDouble("tbw"))
+                if (attrs.has("extracellular_water") || attrs.has("ecw")) extracellularWater = attrs.optDouble("extracellular_water", attrs.optDouble("ecw"))
+                if (attrs.has("intracellular_water") || attrs.has("icw")) intracellularWater = attrs.optDouble("intracellular_water", attrs.optDouble("icw"))
+                if (attrs.has("ecw_tbw_ratio") || attrs.has("ecw_to_tbw_ratio")) ecwTbwRatio = attrs.optDouble("ecw_tbw_ratio", attrs.optDouble("ecw_to_tbw_ratio"))
                 if (attrs.has("protein")) protein = attrs.optDouble("protein")
                 if (attrs.has("bone_mass")) bone = attrs.optDouble("bone_mass")
                 if (attrs.has("visceral_fat")) visceral = attrs.optInt("visceral_fat")
                 if (attrs.has("heart_rate")) heartRate = attrs.optInt("heart_rate")
                 if (attrs.has("bmr")) bmrFromHa = attrs.optInt("bmr")
+                if (attrs.has("metabolic_age")) metabolicAge = attrs.optInt("metabolic_age")
+                if (attrs.has("body_score")) bodyScore = attrs.optInt("body_score")
+                if (attrs.has("body_type")) bodyType = attrs.optString("body_type")
                 if (attrs.has("lean_mass")) fatFreeFromHa = attrs.optDouble("lean_mass")
 
                 // Đọc từ entity sensor riêng lẻ
@@ -1471,33 +1487,90 @@ class HomeAssistantRepositoryImpl(
                 if (stateNum != null && (entityId.contains("impedance") || friendlyName.contains("trở kháng") || unit == "ohm" || unit == "ω")) {
                     impedance = stateNum
                 }
-                if (stateNum != null && (entityId.contains("body_fat") || friendlyName.contains("mỡ") || friendlyName.contains("fat"))) {
+                if (stateNum != null && (entityId.contains("body_fat") || friendlyName.contains("mỡ") || friendlyName.contains("fat")) && !entityId.contains("visceral") && !friendlyName.contains("nội tạng")) {
                     bodyFat = stateNum
                 }
                 if (stateNum != null && (entityId.contains("bmi") || friendlyName.contains("bmi"))) {
                     bmiFromHa = stateNum
                 }
-                if (stateNum != null && (entityId.contains("muscle") || friendlyName.contains("cơ"))) {
+                // Cơ xương
+                if (stateNum != null && (entityId.contains("skeletal_muscle") || friendlyName.contains("cơ xương") || friendlyName.contains("skeletal"))) {
+                    skeletalMuscle = stateNum
+                }
+                // Khối lượng cơ
+                else if (stateNum != null && (entityId.contains("muscle_mass") || entityId.contains("muscle") || friendlyName.contains("khối lượng cơ") || friendlyName.contains("cơ"))) {
                     muscle = stateNum
                 }
-                if (stateNum != null && (entityId.contains("water") || friendlyName.contains("nước"))) {
+
+                // Khối lượng tế bào cơ thể (Body Cell Mass)
+                if (stateNum != null && (entityId.contains("body_cell_mass") || entityId.contains("cell_mass") || friendlyName.contains("tế bào"))) {
+                    bodyCellMass = stateNum
+                }
+
+                // Extracellular Water (ECW)
+                if (stateNum != null && (entityId.contains("extracellular_water") || entityId.contains("extracellular") || (entityId.contains("ecw") && !entityId.contains("ratio") && !entityId.contains("tbw")) || friendlyName.contains("ngoài tế bào"))) {
+                    extracellularWater = stateNum
+                }
+
+                // Intracellular Water (ICW)
+                if (stateNum != null && (entityId.contains("intracellular_water") || entityId.contains("intracellular") || entityId.contains("icw") || friendlyName.contains("trong tế bào"))) {
+                    intracellularWater = stateNum
+                }
+
+                // ECW/TBW Ratio
+                if (stateNum != null && (entityId.contains("ecw_tbw") || entityId.contains("ecw_to_tbw") || (entityId.contains("ratio") && entityId.contains("ecw")) || friendlyName.contains("ecw/tbw") || (friendlyName.contains("ecw") && friendlyName.contains("tbw")))) {
+                    ecwTbwRatio = stateNum
+                }
+
+                // Tổng lượng nước (%)
+                if (stateNum != null && (entityId.contains("water") || entityId.contains("tbw") || friendlyName.contains("nước")) &&
+                    !entityId.contains("extra") && !entityId.contains("intra") && !entityId.contains("ratio") && !friendlyName.contains("ngoài") && !friendlyName.contains("trong")) {
                     water = stateNum
                 }
-                if (stateNum != null && (entityId.contains("protein") || friendlyName.contains("đạm"))) {
+
+                // Protein (%)
+                if (stateNum != null && (entityId.contains("protein") || friendlyName.contains("đạm") || friendlyName.contains("protein"))) {
                     protein = stateNum
                 }
+
+                // Bone mass
                 if (stateNum != null && (entityId.contains("bone") || friendlyName.contains("xương"))) {
                     bone = stateNum
                 }
+
+                // Visceral fat
                 if (stateNum != null && (entityId.contains("visceral") || friendlyName.contains("nội tạng"))) {
                     visceral = stateNum.toInt()
                 }
+
+                // Heart rate
                 if (stateNum != null && (entityId.contains("heart_rate") || friendlyName.contains("nhịp tim") || unit == "bpm")) {
                     heartRate = stateNum.toInt()
                 }
+
+                // BMR
                 if (stateNum != null && (entityId.contains("bmr") || friendlyName.contains("chuyển hóa") || friendlyName.contains("trao đổi chất") || unit == "kcal")) {
                     bmrFromHa = stateNum.toInt()
                 }
+
+                // Metabolic Age
+                if (stateNum != null && (entityId.contains("metabolic_age") || (entityId.contains("age") && entityId.contains("metabolic")) || friendlyName.contains("metabolic age") || friendlyName.contains("tuổi trao đổi") || friendlyName.contains("tuổi sinh học"))) {
+                    metabolicAge = stateNum.toInt()
+                }
+
+                // Body Score
+                if (stateNum != null && (entityId.contains("body_score") || entityId.contains("score") || friendlyName.contains("body score") || friendlyName.contains("điểm thể chất"))) {
+                    bodyScore = stateNum.toInt()
+                }
+
+                // Body Type
+                if (entityId.contains("body_type") || friendlyName.contains("body type") || friendlyName.contains("thể trạng")) {
+                    if (stateStr.isNotBlank() && stateStr != "unavailable" && stateStr != "unknown") {
+                        bodyType = stateStr
+                    }
+                }
+
+                // Lean mass
                 if (stateNum != null && (entityId.contains("lean_mass") || entityId.contains("fat_free") || friendlyName.contains("không mỡ"))) {
                     fatFreeFromHa = stateNum
                 }
@@ -1511,13 +1584,30 @@ class HomeAssistantRepositoryImpl(
         val calcBmi = bmiFromHa ?: (Math.round((finalWeight / (heightM * heightM)) * 10.0) / 10.0)
         val finalFatPct = bodyFat ?: current.bodyFatPercentage
         val finalMuscleKg = muscle ?: current.muscleMassKg
+        val finalSkeletalMuscleKg = skeletalMuscle ?: current.skeletalMuscleMassKg
+        val finalBodyCellMassKg = bodyCellMass ?: current.bodyCellMassKg
         val finalWaterPct = water ?: current.bodyWaterPercentage
-        val finalProteinKg = protein ?: current.proteinMassKg
+        val finalExtracellularWaterKg = extracellularWater ?: current.extracellularWaterKg
+        val finalIntracellularWaterKg = intracellularWater ?: current.intracellularWaterKg
+        val finalEcwTbwRatio = ecwTbwRatio ?: current.ecwTbwRatio
+        val finalProteinPct = protein ?: current.proteinPercentage
         val finalBoneKg = bone ?: current.boneMineralMassKg
         val finalVisceral = visceral ?: current.visceralFatRating
         val finalHeartRate = heartRate ?: current.heartRateBpm
         val finalImpedance = impedance ?: current.impedance
         val finalBmr = bmrFromHa ?: current.bmrKcal
+        val finalMetabolicAge = metabolicAge ?: current.metabolicAge
+        val finalBodyScore = bodyScore ?: current.bodyScore
+        val finalBodyType = bodyType ?: current.bodyType
+        val finalBodyTypeVi = when (finalBodyType.lowercase()) {
+            "lean", "thin" -> "Mảnh mai"
+            "standard", "normal" -> "Tiêu chuẩn"
+            "muscular", "muscle" -> "Cơ bắp"
+            "overweight" -> "Thừa cân"
+            "obese", "obesity" -> "Béo phì"
+            "hidden_obese", "invisible_obese" -> "Béo tiềm ẩn"
+            else -> finalBodyType
+        }
         val finalFatFreeKg = fatFreeFromHa ?: (Math.round((finalWeight * (1.0 - (finalFatPct / 100.0))) * 10.0) / 10.0)
 
         val status = if (calcBmi < 18.5) "Thiếu cân" else if (calcBmi < 24.0) "Bình thường" else "Thừa cân"
@@ -1531,15 +1621,24 @@ class HomeAssistantRepositoryImpl(
             bmi = calcBmi,
             bodyFatPercentage = finalFatPct,
             muscleMassKg = Math.round(finalMuscleKg * 10.0) / 10.0,
+            skeletalMuscleMassKg = Math.round(finalSkeletalMuscleKg * 10.0) / 10.0,
+            bodyCellMassKg = Math.round(finalBodyCellMassKg * 10.0) / 10.0,
             bodyWaterPercentage = finalWaterPct,
             bodyWaterMassKg = Math.round(finalWeight * (finalWaterPct / 100.0) * 10.0) / 10.0,
-            fatMassKg = Math.round(finalWeight * (finalFatPct / 100.0) * 10.0) / 10.0,
+            extracellularWaterKg = Math.round(finalExtracellularWaterKg * 10.0) / 10.0,
+            intracellularWaterKg = Math.round(finalIntracellularWaterKg * 10.0) / 10.0,
+            ecwTbwRatio = Math.round(finalEcwTbwRatio * 100.0) / 100.0,
+            proteinPercentage = finalProteinPct,
+            proteinMassKg = Math.round(finalWeight * (finalProteinPct / 100.0) * 10.0) / 10.0,
             boneMineralMassKg = finalBoneKg,
-            proteinMassKg = Math.round(finalProteinKg * 10.0) / 10.0,
             visceralFatRating = finalVisceral,
             heartRateBpm = finalHeartRate,
             impedance = finalImpedance,
             bmrKcal = finalBmr,
+            metabolicAge = finalMetabolicAge,
+            bodyScore = finalBodyScore,
+            bodyType = finalBodyType,
+            bodyTypeVi = finalBodyTypeVi,
             fatFreeBodyWeightKg = finalFatFreeKg,
             isConnected = true
         )
