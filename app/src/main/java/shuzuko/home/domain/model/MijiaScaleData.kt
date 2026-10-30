@@ -40,10 +40,10 @@ data class MijiaScaleData(
     val heartRateBpm: Int = 78,
     val impedance: Double = 500.0,
     val bodyType: String = "Lean",
-    val bodyTypeVi: String = "Mảnh mai",
+    val bodyTypeVi: String = "Mảnh mai (Lean)",
     val standardWeightKg: Double = 62.3,
     val weightControlKg: Double = 10.2,
-    val fatControl: String = "Giữ nguyên",
+    val fatControl: String = "Giữ nguyên (Keep weight)",
     val muscleControlKg: Double = 4.5,
     val isConnected: Boolean = true,
     val trendHistory: List<ScaleWeightRecord> = listOf(
@@ -58,6 +58,53 @@ data class MijiaScaleData(
 ) {
     val formattedMeasuredTime: String
         get() = formatScaleDateDdMmYyyy(lastMeasuredTime)
+}
+
+/**
+ * Chuẩn hóa các giá trị trả về từ Home Assistant (bodymiscale custom integration)
+ * sang các thể trạng tương ứng với biểu đồ 9 ô trong Mi Home.
+ */
+fun normalizeBodyType(raw: String?, bmi: Double = 0.0, fatPct: Double = 0.0): Pair<String, String> {
+    val rawLower = (raw ?: "").lowercase().trim().replace("-", "_")
+    return when {
+        rawLower.contains("blanced_skinny") || rawLower.contains("balanced_skinny") || rawLower == "lean" ->
+            Pair("Lean", "Mảnh mai (Lean)")
+        rawLower.contains("skinny_muscular") || rawLower.contains("slim_muscular") ->
+            Pair("Slim & muscular", "Mảnh mai & Cơ bắp (Slim & muscular)")
+        rawLower == "skinny" ->
+            if (fatPct in 0.1..9.9) Pair("Lean", "Mảnh mai (Lean)") else Pair("Underweight", "Thiếu cân (Underweight)")
+        rawLower.contains("underweight") ->
+            Pair("Underweight", "Thiếu cân (Underweight)")
+        rawLower.contains("thick_set") || rawLower.contains("athletic") ->
+            Pair("Athletic", "Cơ bắp VĐV (Athletic)")
+        rawLower.contains("balanced_muscular") || rawLower.contains("muscular") ->
+            Pair("Muscular", "Cơ bắp (Muscular)")
+        rawLower.contains("lack_exercise") || rawLower.contains("invisibly") || rawLower.contains("invisible") || rawLower.contains("hidden") ->
+            Pair("Invisibly obese", "Béo tiềm ẩn (Invisibly obese)")
+        rawLower.contains("obese") || rawLower.contains("obesity") ->
+            Pair("Obese", "Béo phì (Obese)")
+        rawLower.contains("overweight") ->
+            Pair("Overweight", "Thừa cân (Overweight)")
+        rawLower.contains("balanced") || rawLower.contains("fit") ->
+            Pair("Fit", "Cân đối (Fit)")
+        rawLower.contains("slim") ->
+            Pair("Slim", "Thon gọn (Slim)")
+        else -> {
+            when {
+                bmi in 1.0..18.49 && fatPct < 10.0 -> Pair("Lean", "Mảnh mai (Lean)")
+                bmi in 1.0..18.49 && fatPct <= 20.0 -> Pair("Underweight", "Thiếu cân (Underweight)")
+                bmi in 1.0..18.49 && fatPct > 20.0 -> Pair("Invisibly obese", "Béo tiềm ẩn (Invisibly obese)")
+                bmi in 18.5..24.0 && fatPct < 10.0 -> Pair("Slim & muscular", "Mảnh mai & Cơ bắp (Slim & muscular)")
+                bmi in 18.5..24.0 && fatPct <= 16.0 -> Pair("Muscular", "Cơ bắp (Muscular)")
+                bmi in 18.5..24.0 && fatPct <= 21.0 -> Pair("Fit", "Cân đối (Fit)")
+                bmi in 18.5..24.0 && fatPct > 21.0 -> Pair("Overweight", "Thừa cân (Overweight)")
+                bmi > 24.0 && fatPct < 15.0 -> Pair("Athletic", "Cơ bắp VĐV (Athletic)")
+                bmi > 24.0 && fatPct <= 25.0 -> Pair("Overweight", "Thừa cân (Overweight)")
+                bmi > 24.0 -> Pair("Obese", "Béo phì (Obese)")
+                else -> Pair("Lean", "Mảnh mai (Lean)")
+            }
+        }
+    }
 }
 
 fun formatScaleDateDdMmYyyy(raw: String): String {

@@ -1598,16 +1598,26 @@ class HomeAssistantRepositoryImpl(
         val finalBmr = bmrFromHa ?: current.bmrKcal
         val finalMetabolicAge = metabolicAge ?: current.metabolicAge
         val finalBodyScore = bodyScore ?: current.bodyScore
-        val finalBodyType = bodyType ?: current.bodyType
-        val finalBodyTypeVi = when (finalBodyType.lowercase()) {
-            "lean", "thin" -> "Mảnh mai"
-            "standard", "normal" -> "Tiêu chuẩn"
-            "muscular", "muscle" -> "Cơ bắp"
-            "overweight" -> "Thừa cân"
-            "obese", "obesity" -> "Béo phì"
-            "hidden_obese", "invisible_obese" -> "Béo tiềm ẩn"
-            else -> finalBodyType
+        val (normalizedType, localizedType) = shuzuko.home.domain.model.normalizeBodyType(
+            bodyType ?: current.bodyType,
+            calcBmi,
+            finalFatPct
+        )
+
+        val userHeightM = if (calcBmi > 10.0) Math.sqrt(finalWeight / calcBmi) else 1.69
+        val stdWeight = Math.round(22.0 * userHeightM * userHeightM * 10.0) / 10.0
+        val weightDiff = Math.round((stdWeight - finalWeight) * 10.0) / 10.0
+        val muscleDiff = Math.round(((stdWeight * 0.45) - finalMuscleKg).coerceAtLeast(0.0) * 10.0) / 10.0
+        val fatCtrl = if (finalFatPct < 10.0) "Giữ nguyên (Keep weight)" else if (finalFatPct > 20.0) "Giảm bớt mỡ" else "Duy trì ổn định"
+
+        val adviceText = if (calcBmi < 18.5) {
+            "Bạn đang có thể trạng gầy, dễ dẫn đến thiếu hụt dinh dưỡng và rối loạn chuyển hóa. Nên ăn đủ 3 bữa đúng giờ và bổ sung nhiều thực phẩm giàu đạm để tăng cường dưỡng chất cần thiết."
+        } else if (calcBmi in 18.5..24.0) {
+            "Thể trạng của bạn đang ở mức rất cân đối và khỏe mạnh. Hãy duy trì chế độ dinh dưỡng lành mạnh kết hợp tập luyện thể dục đều đặn."
+        } else {
+            "Chỉ số cơ thể cho thấy bạn đang thừa cân. Khuyến nghị tăng cường hoạt động thể chất và điều chỉnh chế độ ăn giảm bớt đường, tinh bột và dầu mỡ."
         }
+
         val finalFatFreeKg = fatFreeFromHa ?: (Math.round((finalWeight * (1.0 - (finalFatPct / 100.0))) * 10.0) / 10.0)
 
         val status = if (calcBmi < 18.5) "Thiếu cân" else if (calcBmi < 24.0) "Bình thường" else "Thừa cân"
@@ -1637,8 +1647,13 @@ class HomeAssistantRepositoryImpl(
             bmrKcal = finalBmr,
             metabolicAge = finalMetabolicAge,
             bodyScore = finalBodyScore,
-            bodyType = finalBodyType,
-            bodyTypeVi = finalBodyTypeVi,
+            bodyScoreAdvice = adviceText,
+            bodyType = normalizedType,
+            bodyTypeVi = localizedType,
+            standardWeightKg = stdWeight,
+            weightControlKg = weightDiff,
+            fatControl = fatCtrl,
+            muscleControlKg = muscleDiff,
             fatFreeBodyWeightKg = finalFatFreeKg,
             isConnected = true
         )
