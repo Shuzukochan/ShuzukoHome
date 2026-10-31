@@ -418,8 +418,25 @@ class PreferencesManager(context: Context) {
                     records.add(
                         ScaleWeightRecord(
                             dateLabel = normalizedLabel,
-                            weightKg = obj.getDouble("weightKg"),
-                            timestamp = obj.optLong("timestamp", 0L)
+                            weightKg = obj.optDouble("weightKg", 52.4),
+                            timestamp = obj.optLong("timestamp", 0L),
+                            fullTime = obj.optString("fullTime", ""),
+                            bmi = obj.optDouble("bmi", 18.3),
+                            bodyFatPercentage = obj.optDouble("bodyFatPercentage", 7.1),
+                            muscleMassKg = obj.optDouble("muscleMassKg", 46.0),
+                            bodyScore = obj.optInt("bodyScore", 82),
+                            bodyWaterPercentage = obj.optDouble("bodyWaterPercentage", 67.9),
+                            visceralFatRating = obj.optInt("visceralFatRating", 1),
+                            metabolicAge = obj.optInt("metabolicAge", 19),
+                            skeletalMuscleMassKg = obj.optDouble("skeletalMuscleMassKg", 25.8),
+                            bodyCellMassKg = obj.optDouble("bodyCellMassKg", 32.8),
+                            boneMineralMassKg = obj.optDouble("boneMineralMassKg", 2.6),
+                            proteinPercentage = obj.optDouble("proteinPercentage", 19.8),
+                            fatFreeBodyWeightKg = obj.optDouble("fatFreeBodyWeightKg", 48.7),
+                            heartRateBpm = obj.optInt("heartRateBpm", 78),
+                            ecwTbwRatio = obj.optDouble("ecwTbwRatio", 0.39),
+                            bmrKcal = obj.optInt("bmrKcal", 1422),
+                            bodyTypeVi = obj.optString("bodyTypeVi", "Mảnh mai")
                         )
                     )
                 }
@@ -437,21 +454,21 @@ class PreferencesManager(context: Context) {
                 val rawCachedType = json.optString("bodyType", "Lean")
                 val (normalizedBt, normalizedBtVi) = shuzuko.home.domain.model.normalizeBodyType(
                     rawCachedType,
-                    json.optDouble("bmi", 18.2),
-                    json.optDouble("bodyFatPercentage", 6.9)
+                    json.optDouble("bmi", 18.3),
+                    json.optDouble("bodyFatPercentage", 7.1)
                 )
 
                 MijiaScaleData(
-                    weightKg = json.optDouble("weightKg", 52.1),
+                    weightKg = json.optDouble("weightKg", 52.4),
                     lastMeasuredTime = normalizedTime,
                     weightStatus = json.optString("weightStatus", "Thiếu cân"),
                     weightStatusEn = json.optString("weightStatusEn", "Under"),
                     weightChangeDiffKg = json.optDouble("weightChangeDiffKg", 0.6),
                     weightChangeDays = json.optInt("weightChangeDays", 4),
-                    bmi = json.optDouble("bmi", 18.2),
-                    bodyFatPercentage = json.optDouble("bodyFatPercentage", 6.9),
-                    muscleMassKg = json.optDouble("muscleMassKg", 45.9),
-                    bodyScore = json.optInt("bodyScore", 81),
+                    bmi = json.optDouble("bmi", 18.3),
+                    bodyFatPercentage = json.optDouble("bodyFatPercentage", 7.1),
+                    muscleMassKg = json.optDouble("muscleMassKg", 46.0),
+                    bodyScore = json.optInt("bodyScore", 82),
                     bodyScoreAdvice = json.optString("bodyScoreAdvice", MijiaScaleData().bodyScoreAdvice),
                     bodyWaterMassKg = json.optDouble("bodyWaterMassKg", 35.4),
                     fatMassKg = json.optDouble("fatMassKg", 3.6),
@@ -536,6 +553,23 @@ class PreferencesManager(context: Context) {
                         put("dateLabel", rec.dateLabel)
                         put("weightKg", rec.weightKg)
                         put("timestamp", rec.timestamp)
+                        put("fullTime", rec.fullTime)
+                        put("bmi", rec.bmi)
+                        put("bodyFatPercentage", rec.bodyFatPercentage)
+                        put("muscleMassKg", rec.muscleMassKg)
+                        put("bodyScore", rec.bodyScore)
+                        put("bodyWaterPercentage", rec.bodyWaterPercentage)
+                        put("visceralFatRating", rec.visceralFatRating)
+                        put("metabolicAge", rec.metabolicAge)
+                        put("skeletalMuscleMassKg", rec.skeletalMuscleMassKg)
+                        put("bodyCellMassKg", rec.bodyCellMassKg)
+                        put("boneMineralMassKg", rec.boneMineralMassKg)
+                        put("proteinPercentage", rec.proteinPercentage)
+                        put("fatFreeBodyWeightKg", rec.fatFreeBodyWeightKg)
+                        put("heartRateBpm", rec.heartRateBpm)
+                        put("ecwTbwRatio", rec.ecwTbwRatio)
+                        put("bmrKcal", rec.bmrKcal)
+                        put("bodyTypeVi", rec.bodyTypeVi)
                     }
                     trendArr.put(rObj)
                 }

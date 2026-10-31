@@ -1411,7 +1411,9 @@ class HomeAssistantRepositoryImpl(
 
     private fun parseScaleFromJson(jsonArray: JSONArray): MijiaScaleData {
         val current = _scaleDataFlow.value ?: preferencesManager.loadCachedScaleData()
-        var weight: Double? = null
+        var primaryWeight: Double? = null
+        var fallbackWeight: Double? = null
+        var idealWeightFromHa: Double? = null
         var impedance: Double? = null
         var bodyFat: Double? = null
         var bmiFromHa: Double? = null
@@ -1443,11 +1445,13 @@ class HomeAssistantRepositoryImpl(
             val unit = attrs.optString("unit_of_measurement", "").trim().lowercase()
 
             val isScaleRelated = entityId.contains("scale") || entityId.contains("s400") || entityId.contains("mijia") ||
-                    entityId.contains("body_composition") || friendlyName.contains("cân") || friendlyName.contains("scale")
+                    entityId.contains("body_composition") || friendlyName.contains("cân") || friendlyName.contains("scale") ||
+                    entityId.contains("bodymiscale")
 
             if (isScaleRelated) {
                 // Đọc từ attributes nếu entity gộp dữ liệu
-                if (attrs.has("weight") && attrs.optDouble("weight") > 10.0) weight = attrs.optDouble("weight")
+                if (attrs.has("weight") && attrs.optDouble("weight") > 10.0) primaryWeight = attrs.optDouble("weight")
+                if (attrs.has("ideal_weight") && attrs.optDouble("ideal_weight") > 10.0) idealWeightFromHa = attrs.optDouble("ideal_weight")
                 if (attrs.has("impedance")) impedance = attrs.optDouble("impedance")
                 if (attrs.has("body_fat")) bodyFat = attrs.optDouble("body_fat")
                 if (attrs.has("bmi")) bmiFromHa = attrs.optDouble("bmi")
@@ -1468,22 +1472,45 @@ class HomeAssistantRepositoryImpl(
                 if (attrs.has("body_type")) bodyType = attrs.optString("body_type")
                 if (attrs.has("lean_mass")) fatFreeFromHa = attrs.optDouble("lean_mass")
 
-                // Đọc từ entity sensor riêng lẻ
-                if (stateNum != null && stateNum > 10.0 && stateNum < 250.0 && (unit == "kg" || entityId.contains("weight") || friendlyName.contains("cân nặng") || friendlyName.contains("weight"))) {
-                    weight = stateNum
-                    val lastChanged = entity.optString("last_changed", "")
-                    if (lastChanged.isNotBlank()) {
-                        try {
-                            val isoParser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
-                                timeZone = TimeZone.getTimeZone("UTC")
-                            }
-                            val date = isoParser.parse(if (lastChanged.length >= 19) lastChanged.substring(0, 19) else lastChanged)
-                            if (date != null) {
-                                timestampStr = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(date)
-                            }
-                        } catch (_: Exception) {}
+                // Cân nặng lý tưởng / tiêu chuẩn (bodymiscale)
+                if (stateNum != null && stateNum > 10.0 && (entityId.contains("ideal_weight") || entityId.contains("standard_weight") || friendlyName.contains("lý tưởng"))) {
+                    idealWeightFromHa = stateNum
+                }
+
+                // Cân nặng thực tế: loại trừ tuyệt đối ideal, standard, target, goal, diff, control, muscle, bone, fat, cell, lean
+                val isWeightEntity = entityId.contains("weight") || friendlyName.contains("cân nặng") || (unit == "kg" && (entityId.contains("scale") || entityId.contains("cân")))
+                val isExcludedFromActualWeight = entityId.contains("ideal") || entityId.contains("standard") || entityId.contains("target") ||
+                        entityId.contains("control") || entityId.contains("diff") || entityId.contains("goal") ||
+                        entityId.contains("muscle") || entityId.contains("bone") || entityId.contains("fat") ||
+                        entityId.contains("cell") || entityId.contains("lean") ||
+                        friendlyName.contains("lý tưởng") || friendlyName.contains("tiêu chuẩn") || friendlyName.contains("mục tiêu") ||
+                        friendlyName.contains("cơ") || friendlyName.contains("xương") || friendlyName.contains("mỡ") ||
+                        friendlyName.contains("nạc") || friendlyName.contains("tế bào")
+
+                if (stateNum != null && stateNum > 10.0 && stateNum < 250.0 && isWeightEntity && !isExcludedFromActualWeight) {
+                    val isExplicitWeightSensor = entityId.endsWith("_weight") || entityId.endsWith(".weight") ||
+                            (entityId.contains("bodymiscale") && entityId.endsWith("weight")) ||
+                            friendlyName == "cân nặng" || friendlyName == "weight"
+
+                    if (isExplicitWeightSensor) {
+                        primaryWeight = stateNum
+                        val lastChanged = entity.optString("last_changed", "")
+                        if (lastChanged.isNotBlank()) {
+                            try {
+                                val isoParser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
+                                    timeZone = TimeZone.getTimeZone("UTC")
+                                }
+                                val date = isoParser.parse(if (lastChanged.length >= 19) lastChanged.substring(0, 19) else lastChanged)
+                                if (date != null) {
+                                    timestampStr = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(date)
+                                }
+                            } catch (_: Exception) {}
+                        }
+                    } else if (primaryWeight == null) {
+                        fallbackWeight = stateNum
                     }
                 }
+
                 if (stateNum != null && (entityId.contains("impedance") || friendlyName.contains("trở kháng") || unit == "ohm" || unit == "ω")) {
                     impedance = stateNum
                 }
@@ -1577,7 +1604,7 @@ class HomeAssistantRepositoryImpl(
             }
         }
 
-        val finalWeight = weight ?: current.weightKg
+        val finalWeight = primaryWeight ?: fallbackWeight ?: current.weightKg
         val finalTime = timestampStr ?: current.lastMeasuredTime
 
         val heightM = 1.69
@@ -1605,7 +1632,7 @@ class HomeAssistantRepositoryImpl(
         )
 
         val userHeightM = if (calcBmi > 10.0) Math.sqrt(finalWeight / calcBmi) else 1.69
-        val stdWeight = Math.round(22.0 * userHeightM * userHeightM * 10.0) / 10.0
+        val stdWeight = idealWeightFromHa ?: (Math.round(22.0 * userHeightM * userHeightM * 10.0) / 10.0)
         val weightDiff = Math.round((stdWeight - finalWeight) * 10.0) / 10.0
         val muscleDiff = Math.round(((stdWeight * 0.45) - finalMuscleKg).coerceAtLeast(0.0) * 10.0) / 10.0
         val fatCtrl = if (finalFatPct < 10.0) "Giữ nguyên cân nặng" else if (finalFatPct > 20.0) "Cần giảm mỡ" else "Duy trì ổn định"
@@ -1622,6 +1649,47 @@ class HomeAssistantRepositoryImpl(
 
         val status = if (calcBmi < 18.5) "Thiếu cân" else if (calcBmi < 24.0) "Bình thường" else "Thừa cân"
         val statusEn = if (calcBmi < 18.5) "Under" else if (calcBmi < 24.0) "Standard" else "Overweight"
+
+        // Cập nhật hoặc lưu snapshot đầy đủ vào trendHistory
+        val updatedHistory = current.trendHistory.toMutableList()
+        val todayLabel = try {
+            val dPart = finalTime.split(" ")[0].split("/")
+            if (dPart.size >= 2) "${dPart[0]}/${dPart[1]}" else "16/10"
+        } catch (_: Exception) { "16/10" }
+
+        val newRecord = shuzuko.home.domain.model.ScaleWeightRecord(
+            dateLabel = todayLabel,
+            weightKg = Math.round(finalWeight * 10.0) / 10.0,
+            fullTime = finalTime,
+            bmi = calcBmi,
+            bodyFatPercentage = finalFatPct,
+            muscleMassKg = Math.round(finalMuscleKg * 10.0) / 10.0,
+            bodyScore = finalBodyScore,
+            bodyWaterPercentage = finalWaterPct,
+            visceralFatRating = finalVisceral,
+            metabolicAge = finalMetabolicAge,
+            skeletalMuscleMassKg = Math.round(finalSkeletalMuscleKg * 10.0) / 10.0,
+            bodyCellMassKg = Math.round(finalBodyCellMassKg * 10.0) / 10.0,
+            boneMineralMassKg = finalBoneKg,
+            proteinPercentage = finalProteinPct,
+            fatFreeBodyWeightKg = finalFatFreeKg,
+            heartRateBpm = finalHeartRate,
+            ecwTbwRatio = finalEcwTbwRatio,
+            bmrKcal = finalBmr,
+            bodyTypeVi = localizedType
+        )
+
+        if (updatedHistory.isNotEmpty()) {
+            val last = updatedHistory.last()
+            if (last.dateLabel == todayLabel || last.dateLabel == "16/10") {
+                updatedHistory[updatedHistory.size - 1] = newRecord
+            } else {
+                updatedHistory.add(newRecord)
+                if (updatedHistory.size > 20) updatedHistory.removeAt(0)
+            }
+        } else {
+            updatedHistory.add(newRecord)
+        }
 
         return current.copy(
             weightKg = Math.round(finalWeight * 10.0) / 10.0,
@@ -1655,6 +1723,7 @@ class HomeAssistantRepositoryImpl(
             fatControl = fatCtrl,
             muscleControlKg = muscleDiff,
             fatFreeBodyWeightKg = finalFatFreeKg,
+            trendHistory = updatedHistory,
             isConnected = true
         )
     }

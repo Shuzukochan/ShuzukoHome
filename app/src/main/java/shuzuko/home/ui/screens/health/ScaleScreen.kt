@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -71,6 +72,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
@@ -127,8 +129,56 @@ fun ScaleScreen(
     val data = scaleData ?: MijiaScaleData()
     val scrollState = rememberScrollState()
 
-    // State khi người dùng bấm vào một chỉ số bất kỳ để xem chi tiết
+    // State khi người dùng bấm vào một chỉ số bất kỳ để xem Bottom Sheet chi tiết
     var selectedMetric by remember { mutableStateOf<HealthMetricDetail?>(null) }
+
+    // State khi người dùng bấm chọn một điểm mốc trong lịch sử cân nặng để xem lại dữ liệu cũ
+    var selectedRecordIndex by remember { mutableStateOf<Int?>(null) }
+
+    // Dữ liệu được tính toán hiển thị: Khi chọn 1 điểm lịch sử, toàn bộ màn hình sẽ phản ánh phiên đo đó!
+    val displayedData = remember(data, selectedRecordIndex) {
+        val selIdx = selectedRecordIndex
+        if (selIdx != null && selIdx in data.trendHistory.indices) {
+            val rec = data.trendHistory[selIdx]
+            val calcBmi = if (rec.bmi > 0.0) rec.bmi else Math.round((rec.weightKg / (1.69 * 1.69)) * 10.0) / 10.0
+            val stdWeight = if (data.standardWeightKg > 0.0) data.standardWeightKg else 62.3
+            val weightDiff = Math.round((stdWeight - rec.weightKg) * 10.0) / 10.0
+            val status = if (calcBmi < 18.5) "Thiếu cân" else if (calcBmi < 24.0) "Bình thường" else "Thừa cân"
+            val statusEn = if (calcBmi < 18.5) "Under" else if (calcBmi < 24.0) "Standard" else "Overweight"
+            val (normType, normTypeVi) = shuzuko.home.domain.model.normalizeBodyType(
+                if (rec.bodyTypeVi.isNotBlank()) rec.bodyTypeVi else data.bodyType,
+                calcBmi,
+                if (rec.bodyFatPercentage > 0.0) rec.bodyFatPercentage else data.bodyFatPercentage
+            )
+
+            data.copy(
+                weightKg = rec.weightKg,
+                lastMeasuredTime = if (rec.fullTime.isNotBlank()) rec.fullTime else "${rec.dateLabel}/2026 08:00",
+                weightStatus = status,
+                weightStatusEn = statusEn,
+                bmi = calcBmi,
+                bodyFatPercentage = if (rec.bodyFatPercentage > 0.0) rec.bodyFatPercentage else data.bodyFatPercentage,
+                muscleMassKg = if (rec.muscleMassKg > 0.0) rec.muscleMassKg else data.muscleMassKg,
+                bodyScore = if (rec.bodyScore > 0) rec.bodyScore else data.bodyScore,
+                bodyWaterPercentage = if (rec.bodyWaterPercentage > 0.0) rec.bodyWaterPercentage else data.bodyWaterPercentage,
+                visceralFatRating = if (rec.visceralFatRating > 0) rec.visceralFatRating else data.visceralFatRating,
+                metabolicAge = if (rec.metabolicAge > 0) rec.metabolicAge else data.metabolicAge,
+                skeletalMuscleMassKg = if (rec.skeletalMuscleMassKg > 0.0) rec.skeletalMuscleMassKg else data.skeletalMuscleMassKg,
+                bodyCellMassKg = if (rec.bodyCellMassKg > 0.0) rec.bodyCellMassKg else data.bodyCellMassKg,
+                boneMineralMassKg = if (rec.boneMineralMassKg > 0.0) rec.boneMineralMassKg else data.boneMineralMassKg,
+                proteinPercentage = if (rec.proteinPercentage > 0.0) rec.proteinPercentage else data.proteinPercentage,
+                fatFreeBodyWeightKg = if (rec.fatFreeBodyWeightKg > 0.0) rec.fatFreeBodyWeightKg else data.fatFreeBodyWeightKg,
+                heartRateBpm = if (rec.heartRateBpm > 0) rec.heartRateBpm else data.heartRateBpm,
+                ecwTbwRatio = if (rec.ecwTbwRatio > 0.0) rec.ecwTbwRatio else data.ecwTbwRatio,
+                bmrKcal = if (rec.bmrKcal > 0) rec.bmrKcal else data.bmrKcal,
+                bodyType = normType,
+                bodyTypeVi = normTypeVi,
+                weightControlKg = weightDiff
+            )
+        } else {
+            data
+        }
+    }
 
     val textPrimary = MaterialTheme.colorScheme.onBackground
     val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
@@ -195,7 +245,62 @@ fun ScaleScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // Banner thông báo nếu người dùng đang xem lại một lần cân trong quá khứ
+            if (selectedRecordIndex != null && selectedRecordIndex != data.trendHistory.lastIndex) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFFFF6E00).copy(alpha = 0.12f),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFF6E00).copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(
+                                imageVector = Icons.Rounded.Timelapse,
+                                contentDescription = null,
+                                tint = Color(0xFFFF6E00),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = "Đang xem lần đo: ${displayedData.formattedMeasuredTime}",
+                                    fontSize = 12.5.sp,
+                                    color = textPrimary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Cân nặng: ${displayedData.weightKg} kg • Thể trạng: ${displayedData.bodyTypeVi}",
+                                    fontSize = 11.5.sp,
+                                    color = textSecondary
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color(0xFFFF6E00).copy(alpha = 0.2f),
+                            modifier = Modifier.clickable { selectedRecordIndex = null }
+                        ) {
+                            Text(
+                                text = "Xem mới nhất",
+                                fontSize = 11.5.sp,
+                                color = Color(0xFFFF6E00),
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
+            }
 
             // 2. Hero Weight Display (Cân nặng chính - Không hiển thị BMI ở đây vì đã có trong Điểm thể chất)
             Column(
@@ -205,8 +310,8 @@ fun ScaleScreen(
                 Row(
                     verticalAlignment = Alignment.Bottom
                 ) {
-                    val intPart = data.weightKg.toInt()
-                    val decPart = ((data.weightKg - intPart) * 10).toInt()
+                    val intPart = displayedData.weightKg.toInt()
+                    val decPart = ((displayedData.weightKg - intPart) * 10).toInt()
 
                     Text(
                         text = "$intPart",
@@ -232,17 +337,17 @@ fun ScaleScreen(
                     )
                 }
 
-                // Thời gian đo gần nhất
+                // Thời gian đo của bản ghi đang xem
                 Text(
-                    text = "Lần đo gần nhất: ${data.formattedMeasuredTime}",
+                    text = "Lần đo: ${displayedData.formattedMeasuredTime}",
                     fontSize = 13.sp,
                     color = textSecondary
                 )
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
-            // 3. Biểu đồ diễn biến cân nặng gần nhất
+            // 3. Biểu đồ diễn biến cân nặng gần nhất (Có thể chạm vào các điểm hoặc nhãn ngày để xem lại)
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
@@ -264,7 +369,7 @@ fun ScaleScreen(
                             color = textPrimary
                         )
                         Text(
-                            text = "7 lần đo gần nhất",
+                            text = "Chạm điểm để xem lại",
                             fontSize = 12.sp,
                             color = textSecondary
                         )
@@ -274,23 +379,48 @@ fun ScaleScreen(
 
                     WeightTrendChart(
                         records = data.trendHistory,
+                        selectedIndex = selectedRecordIndex,
+                        onSelectRecord = { idx ->
+                            selectedRecordIndex = if (selectedRecordIndex == idx) null else idx
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(120.dp)
+                            .height(130.dp)
                     )
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        data.trendHistory.forEach { rec ->
-                            Text(
-                                text = rec.dateLabel,
-                                fontSize = 11.sp,
-                                color = textSecondary
-                            )
+                        data.trendHistory.forEachIndexed { idx, rec ->
+                            val isSelected = (selectedRecordIndex == null && idx == data.trendHistory.lastIndex) || selectedRecordIndex == idx
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        selectedRecordIndex = if (selectedRecordIndex == idx) null else idx
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = rec.dateLabel,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Normal,
+                                    color = if (isSelected) Color(0xFFFF6E00) else textSecondary
+                                )
+                                if (isSelected) {
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(top = 2.dp)
+                                            .size(5.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFFFF6E00))
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -298,27 +428,27 @@ fun ScaleScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // 4. Thẻ Điểm Thể Chất - Đặt trực tiếp dưới Lịch Sử Cân Nặng (100% Tiếng Việt)
+            // 4. Thẻ Điểm Thể Chất - Đặt trực tiếp dưới Lịch Sử Cân Nặng (100% Tiếng Việt, tương tác theo phiên đo)
             BodyScoreCard(
-                data = data,
+                data = displayedData,
                 onBmiClick = {
-                    selectedMetric = buildBmiDetail(data)
+                    selectedMetric = buildBmiDetail(displayedData)
                 },
                 onFatClick = {
-                    selectedMetric = buildBodyFatDetail(data)
+                    selectedMetric = buildBodyFatDetail(displayedData)
                 },
                 modifier = Modifier.fillMaxWidth()
             )
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // 5. Bốn chỉ số nhanh tổng quan (100% Tiếng Việt)
+            // 5. Bốn chỉ số nhanh tổng quan (100% Tiếng Việt, tương tác theo phiên đo)
             BiometricsQuickCards(
-                data = data,
-                onWaistHipClick = { selectedMetric = buildWaistHipDetail(data) },
-                onBodyAgeClick = { selectedMetric = buildBodyAgeDetail(data) },
-                onFatFreeClick = { selectedMetric = buildFatFreeDetail(data) },
-                onHeartRateClick = { selectedMetric = buildHeartRateDetail(data) },
+                data = displayedData,
+                onWaistHipClick = { selectedMetric = buildWaistHipDetail(displayedData) },
+                onBodyAgeClick = { selectedMetric = buildBodyAgeDetail(displayedData) },
+                onFatFreeClick = { selectedMetric = buildFatFreeDetail(displayedData) },
+                onHeartRateClick = { selectedMetric = buildHeartRateDetail(displayedData) },
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -326,10 +456,10 @@ fun ScaleScreen(
 
             // 6. Biểu đồ Thể Trạng Cơ Thể 2D (100% Tiếng Việt)
             BodyTypeMatrixCard(
-                currentType = data.bodyType,
-                currentTypeVi = data.bodyTypeVi,
-                bmi = data.bmi,
-                fatPct = data.bodyFatPercentage,
+                currentType = displayedData.bodyType,
+                currentTypeVi = displayedData.bodyTypeVi,
+                bmi = displayedData.bmi,
+                fatPct = displayedData.bodyFatPercentage,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -337,7 +467,7 @@ fun ScaleScreen(
 
             // 7. Thẻ Gợi Ý Kiểm Soát Cân Nặng (100% Tiếng Việt)
             WeightSuggestionsCard(
-                data = data,
+                data = displayedData,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -359,27 +489,27 @@ fun ScaleScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    val muscleGrading = if (data.muscleMassKg < 44.9) "Thấp" else if (data.muscleMassKg <= 56.7) "Tiêu chuẩn" else "Tốt"
+                    val muscleGrading = if (displayedData.muscleMassKg < 44.9) "Thấp" else if (displayedData.muscleMassKg <= 56.7) "Tiêu chuẩn" else "Tốt"
                     SensorMetricCard(
                         title = "Khối lượng cơ",
-                        value = "${data.muscleMassKg}",
+                        value = "${displayedData.muscleMassKg}",
                         unit = "kg",
                         status = muscleGrading,
                         icon = Icons.Rounded.FitnessCenter,
                         iconColor = ElectricBlue,
-                        onClick = { selectedMetric = buildMuscleDetail(data) },
+                        onClick = { selectedMetric = buildMuscleDetail(displayedData) },
                         modifier = Modifier.weight(1f)
                     )
 
-                    val skeletalGrading = if (data.skeletalMuscleMassKg < 24.0) "Thấp" else if (data.skeletalMuscleMassKg <= 32.0) "Tiêu chuẩn" else "Tốt"
+                    val skeletalGrading = if (displayedData.skeletalMuscleMassKg < 24.0) "Thấp" else if (displayedData.skeletalMuscleMassKg <= 32.0) "Tiêu chuẩn" else "Tốt"
                     SensorMetricCard(
                         title = "Khối lượng cơ xương",
-                        value = "${data.skeletalMuscleMassKg}",
+                        value = "${displayedData.skeletalMuscleMassKg}",
                         unit = "kg",
                         status = skeletalGrading,
                         icon = Icons.Rounded.Accessibility,
                         iconColor = CyanNeon,
-                        onClick = { selectedMetric = buildSkeletalMuscleDetail(data) },
+                        onClick = { selectedMetric = buildSkeletalMuscleDetail(displayedData) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -388,27 +518,27 @@ fun ScaleScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    val cellGrading = if (data.bodyCellMassKg < 28.0) "Thấp" else if (data.bodyCellMassKg <= 36.0) "Tiêu chuẩn" else "Tốt"
+                    val cellGrading = if (displayedData.bodyCellMassKg < 28.0) "Thấp" else if (displayedData.bodyCellMassKg <= 36.0) "Tiêu chuẩn" else "Tốt"
                     SensorMetricCard(
                         title = "Khối lượng tế bào",
-                        value = "${data.bodyCellMassKg}",
+                        value = "${displayedData.bodyCellMassKg}",
                         unit = "kg",
                         status = cellGrading,
                         icon = Icons.Rounded.Grain,
                         iconColor = Color(0xFF10B981),
-                        onClick = { selectedMetric = buildBodyCellDetail(data) },
+                        onClick = { selectedMetric = buildBodyCellDetail(displayedData) },
                         modifier = Modifier.weight(1f)
                     )
 
-                    val proteinGrading = if (data.proteinPercentage < 16.0) "Thấp" else if (data.proteinPercentage <= 20.0) "Tiêu chuẩn" else "Tốt"
+                    val proteinGrading = if (displayedData.proteinPercentage < 16.0) "Thấp" else if (displayedData.proteinPercentage <= 20.0) "Tiêu chuẩn" else "Tốt"
                     SensorMetricCard(
                         title = "Tỷ lệ đạm (Protein)",
-                        value = "${data.proteinPercentage}",
+                        value = "${displayedData.proteinPercentage}",
                         unit = "%",
                         status = proteinGrading,
                         icon = Icons.Rounded.Restaurant,
                         iconColor = Color(0xFF8B5CF6),
-                        onClick = { selectedMetric = buildProteinDetail(data) },
+                        onClick = { selectedMetric = buildProteinDetail(displayedData) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -432,27 +562,27 @@ fun ScaleScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    val fatGrading = if (data.bodyFatPercentage < 11.0) "Thấp" else if (data.bodyFatPercentage <= 21.0) "Tiêu chuẩn" else "Cao"
+                    val fatGrading = if (displayedData.bodyFatPercentage < 11.0) "Thấp" else if (displayedData.bodyFatPercentage <= 21.0) "Tiêu chuẩn" else "Cao"
                     SensorMetricCard(
                         title = "Tỷ lệ mỡ cơ thể",
-                        value = "${data.bodyFatPercentage}",
+                        value = "${displayedData.bodyFatPercentage}",
                         unit = "%",
                         status = fatGrading,
                         icon = Icons.Rounded.PieChart,
                         iconColor = EnergyAmber,
-                        onClick = { selectedMetric = buildBodyFatDetail(data) },
+                        onClick = { selectedMetric = buildBodyFatDetail(displayedData) },
                         modifier = Modifier.weight(1f)
                     )
 
-                    val waterGrading = if (data.bodyWaterPercentage < 55.0) "Thấp" else if (data.bodyWaterPercentage <= 65.0) "Tiêu chuẩn" else "Tốt"
+                    val waterGrading = if (displayedData.bodyWaterPercentage < 55.0) "Thấp" else if (displayedData.bodyWaterPercentage <= 65.0) "Tiêu chuẩn" else "Tốt"
                     SensorMetricCard(
                         title = "Nước toàn cơ thể",
-                        value = "${data.bodyWaterPercentage}",
+                        value = "${displayedData.bodyWaterPercentage}",
                         unit = "%",
                         status = waterGrading,
                         icon = Icons.Rounded.WaterDrop,
                         iconColor = CyanNeon,
-                        onClick = { selectedMetric = buildWaterDetail(data) },
+                        onClick = { selectedMetric = buildWaterDetail(displayedData) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -461,27 +591,27 @@ fun ScaleScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    val ecwGrading = if (data.extracellularWaterKg < 12.0) "Thấp" else if (data.extracellularWaterKg <= 16.0) "Tiêu chuẩn" else "Cao"
+                    val ecwGrading = if (displayedData.extracellularWaterKg < 12.0) "Thấp" else if (displayedData.extracellularWaterKg <= 16.0) "Tiêu chuẩn" else "Cao"
                     SensorMetricCard(
                         title = "Nước ngoài tế bào",
-                        value = "${data.extracellularWaterKg}",
+                        value = "${displayedData.extracellularWaterKg}",
                         unit = "L",
                         status = ecwGrading,
                         icon = Icons.Rounded.Opacity,
                         iconColor = CyanAccent,
-                        onClick = { selectedMetric = buildEcwDetail(data) },
+                        onClick = { selectedMetric = buildEcwDetail(displayedData) },
                         modifier = Modifier.weight(1f)
                     )
 
-                    val icwGrading = if (data.intracellularWaterKg < 18.0) "Thấp" else if (data.intracellularWaterKg <= 25.0) "Tiêu chuẩn" else "Tốt"
+                    val icwGrading = if (displayedData.intracellularWaterKg < 18.0) "Thấp" else if (displayedData.intracellularWaterKg <= 25.0) "Tiêu chuẩn" else "Tốt"
                     SensorMetricCard(
                         title = "Nước trong tế bào",
-                        value = "${data.intracellularWaterKg}",
+                        value = "${displayedData.intracellularWaterKg}",
                         unit = "L",
                         status = icwGrading,
                         icon = Icons.Rounded.WaterDrop,
                         iconColor = ElectricBlue,
-                        onClick = { selectedMetric = buildIcwDetail(data) },
+                        onClick = { selectedMetric = buildIcwDetail(displayedData) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -490,27 +620,27 @@ fun ScaleScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    val ecwTbwGrading = if (data.ecwTbwRatio <= 0.39) "Tiêu chuẩn" else "Cần chú ý"
+                    val ecwTbwGrading = if (displayedData.ecwTbwRatio <= 0.39) "Tiêu chuẩn" else "Cần chú ý"
                     SensorMetricCard(
                         title = "Tỷ lệ ECW / TBW",
-                        value = "${data.ecwTbwRatio}",
+                        value = "${displayedData.ecwTbwRatio}",
                         unit = "",
                         status = ecwTbwGrading,
                         icon = Icons.Rounded.Speed,
-                        iconColor = if (data.ecwTbwRatio <= 0.39) SuccessGreen else EnergyAmber,
-                        onClick = { selectedMetric = buildEcwTbwDetail(data) },
+                        iconColor = if (displayedData.ecwTbwRatio <= 0.39) SuccessGreen else EnergyAmber,
+                        onClick = { selectedMetric = buildEcwTbwDetail(displayedData) },
                         modifier = Modifier.weight(1f)
                     )
 
-                    val boneGrading = if (data.boneMineralMassKg < 2.2) "Thấp" else if (data.boneMineralMassKg <= 3.2) "Tiêu chuẩn" else "Tốt"
+                    val boneGrading = if (displayedData.boneMineralMassKg < 2.2) "Thấp" else if (displayedData.boneMineralMassKg <= 3.2) "Tiêu chuẩn" else "Tốt"
                     SensorMetricCard(
                         title = "Khoáng chất xương",
-                        value = "${data.boneMineralMassKg}",
+                        value = "${displayedData.boneMineralMassKg}",
                         unit = "kg",
                         status = boneGrading,
                         icon = Icons.Rounded.Shield,
                         iconColor = SuccessGreen,
-                        onClick = { selectedMetric = buildBoneDetail(data) },
+                        onClick = { selectedMetric = buildBoneDetail(displayedData) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -534,26 +664,26 @@ fun ScaleScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    val bmrGrading = if (data.bmrKcal < 1200) "Thấp" else if (data.bmrKcal <= 1600) "Tiêu chuẩn" else "Tốt"
+                    val bmrGrading = if (displayedData.bmrKcal < 1200) "Thấp" else if (displayedData.bmrKcal <= 1600) "Tiêu chuẩn" else "Tốt"
                     SensorMetricCard(
                         title = "Trao đổi chất (BMR)",
-                        value = "${data.bmrKcal}",
+                        value = "${displayedData.bmrKcal}",
                         unit = "kcal",
                         status = bmrGrading,
                         icon = Icons.Rounded.LocalFireDepartment,
                         iconColor = Color(0xFFFF5252),
-                        onClick = { selectedMetric = buildBmrDetail(data) },
+                        onClick = { selectedMetric = buildBmrDetail(displayedData) },
                         modifier = Modifier.weight(1f)
                     )
 
                     SensorMetricCard(
                         title = "Tuổi trao đổi chất",
-                        value = "${data.metabolicAge}",
+                        value = "${displayedData.metabolicAge}",
                         unit = "tuổi",
                         status = "Tốt",
                         icon = Icons.Rounded.Timelapse,
                         iconColor = CyanAccent,
-                        onClick = { selectedMetric = buildMetabolicAgeDetail(data) },
+                        onClick = { selectedMetric = buildMetabolicAgeDetail(displayedData) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -562,26 +692,26 @@ fun ScaleScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    val visceralGrading = if (data.visceralFatRating <= 4) "Tốt" else if (data.visceralFatRating <= 9) "Tiêu chuẩn" else "Cảnh báo"
+                    val visceralGrading = if (displayedData.visceralFatRating <= 4) "Tốt" else if (displayedData.visceralFatRating <= 9) "Tiêu chuẩn" else "Cảnh báo"
                     SensorMetricCard(
                         title = "Mỡ nội tạng",
-                        value = "${data.visceralFatRating}",
+                        value = "${displayedData.visceralFatRating}",
                         unit = "cấp",
                         status = visceralGrading,
                         icon = Icons.Rounded.Shield,
-                        iconColor = if (data.visceralFatRating <= 9) SuccessGreen else EnergyAmber,
-                        onClick = { selectedMetric = buildVisceralFatDetail(data) },
+                        iconColor = if (displayedData.visceralFatRating <= 9) SuccessGreen else EnergyAmber,
+                        onClick = { selectedMetric = buildVisceralFatDetail(displayedData) },
                         modifier = Modifier.weight(1f)
                     )
 
                     SensorMetricCard(
                         title = "Trở kháng cơ thể",
-                        value = String.format(Locale.US, "%.0f", data.impedance),
+                        value = String.format(Locale.US, "%.0f", displayedData.impedance),
                         unit = "Ω",
                         status = "Ổn định",
                         icon = Icons.Rounded.Bolt,
                         iconColor = CyanNeon,
-                        onClick = { selectedMetric = buildImpedanceDetail(data) },
+                        onClick = { selectedMetric = buildImpedanceDetail(displayedData) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -925,7 +1055,6 @@ private fun BodyScoreCard(
         Column(
             modifier = Modifier.padding(16.dp)
         ) {
-            // Header tiêu đề thuần tiếng Việt
             Text(
                 text = "Điểm thể chất",
                 fontSize = 14.sp,
@@ -935,12 +1064,10 @@ private fun BodyScoreCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Phần trên: Điểm số & Lời khuyên dinh dưỡng
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top
             ) {
-                // Điểm số bên trái
                 Row(
                     verticalAlignment = Alignment.Bottom,
                     modifier = Modifier.padding(end = 14.dp)
@@ -961,7 +1088,6 @@ private fun BodyScoreCard(
                     )
                 }
 
-                // Đoạn text khuyên nhủ bên phải
                 Text(
                     text = data.bodyScoreAdvice,
                     fontSize = 13.sp,
@@ -973,7 +1099,6 @@ private fun BodyScoreCard(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Đường kẻ ngang mỏng
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -983,7 +1108,6 @@ private fun BodyScoreCard(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Phần dưới: 2 cột (BMI & Tỷ lệ mỡ - Có thể nhấp để xem phân tích chi tiết)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -1044,7 +1168,6 @@ private fun BodyScoreCard(
                     }
                 }
 
-                // Đường ngăn cách dọc giữa 2 cột
                 Box(
                     modifier = Modifier
                         .padding(horizontal = 12.dp)
@@ -1131,7 +1254,6 @@ private fun BiometricsQuickCards(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Card 1: Tỷ lệ eo - hông
             Card(
                 modifier = Modifier
                     .weight(1f)
@@ -1165,7 +1287,6 @@ private fun BiometricsQuickCards(
                 }
             }
 
-            // Card 2: Tuổi cơ thể
             Card(
                 modifier = Modifier
                     .weight(1f)
@@ -1211,7 +1332,6 @@ private fun BiometricsQuickCards(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Card 3: Khối lượng không mỡ
             Card(
                 modifier = Modifier
                     .weight(1f)
@@ -1252,7 +1372,6 @@ private fun BiometricsQuickCards(
                 }
             }
 
-            // Card 4: Nhịp tim
             Card(
                 modifier = Modifier
                     .weight(1f)
@@ -1322,7 +1441,6 @@ private fun BodyTypeMatrixCard(
         Column(
             modifier = Modifier.padding(16.dp)
         ) {
-            // Header tiêu đề & Huy hiệu thể trạng
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1360,7 +1478,6 @@ private fun BodyTypeMatrixCard(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Toàn bộ vùng lưới 2D với trục tọa độ
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1403,7 +1520,6 @@ private fun BodyTypeMatrixCard(
                     )
                 }
 
-                // Đường phân cách trục Y
                 Box(
                     modifier = Modifier
                         .width(1.dp)
@@ -1419,7 +1535,6 @@ private fun BodyTypeMatrixCard(
                         .padding(start = 2.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    // Hàng trên (BMI >= 24.0)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1446,14 +1561,12 @@ private fun BodyTypeMatrixCard(
                         )
                     }
 
-                    // Hàng giữa (BMI 18.5 .. 24.0)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1.6f),
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        // Cột trái: Cơ bắp ở trên, dưới là Mảnh mai cơ bắp + Thon gọn
                         Column(
                             modifier = Modifier
                                 .weight(2.0f)
@@ -1489,7 +1602,6 @@ private fun BodyTypeMatrixCard(
                             }
                         }
 
-                        // Cột giữa: Cân đối
                         BodyTypeCell(
                             title = "Cân đối",
                             cellId = "Fit",
@@ -1499,7 +1611,6 @@ private fun BodyTypeMatrixCard(
                                 .fillMaxHeight()
                         )
 
-                        // Cột phải: Thừa cân
                         BodyTypeCell(
                             title = "Thừa cân",
                             cellId = "Overweight",
@@ -1510,14 +1621,12 @@ private fun BodyTypeMatrixCard(
                         )
                     }
 
-                    // Hàng dưới (BMI < 18.5)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1.1f),
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        // Ô "Mảnh mai" ở góc dưới bên trái (Cam nổi bật)
                         BodyTypeCell(
                             title = "Mảnh mai",
                             cellId = "Lean",
@@ -1525,7 +1634,6 @@ private fun BodyTypeMatrixCard(
                             fontSize = 11.5.sp,
                             modifier = Modifier.weight(1.05f)
                         )
-                        // Ô "Thiếu cân" ở giữa
                         BodyTypeCell(
                             title = "Thiếu cân",
                             cellId = "Underweight",
@@ -1533,7 +1641,6 @@ private fun BodyTypeMatrixCard(
                             fontSize = 11.sp,
                             modifier = Modifier.weight(2.15f)
                         )
-                        // Ô "Béo tiềm ẩn" ở góc dưới bên phải
                         BodyTypeCell(
                             title = "Béo\ntiềm ẩn",
                             cellId = "Invisibly obese",
@@ -1591,9 +1698,6 @@ private fun BodyTypeMatrixCard(
     }
 }
 
-/**
- * Một ô trong ma trận Thể trạng cơ thể
- */
 @Composable
 private fun BodyTypeCell(
     title: String,
@@ -1606,7 +1710,7 @@ private fun BodyTypeCell(
     val isDirectMatch = activeType.equals(cellId, ignoreCase = true)
     val isActive = isNormalizedLean || isDirectMatch
 
-    val activeBg = Color(0xFFFF6E00) // Màu cam Xiaomi Mi Home chính xác
+    val activeBg = Color(0xFFFF6E00)
     val inactiveBg = Color(0xFF262933)
     val inactiveBorder = Color(0xFF1C1E26)
     val textPrimary = MaterialTheme.colorScheme.onBackground
@@ -1810,7 +1914,6 @@ private fun SensorMetricCard(
                     )
                 }
 
-                // Góc phải trên: Hiển thị đánh giá thể trạng (Tiêu chuẩn, Thấp, Tốt, Cao...)
                 if (!status.isNullOrBlank()) {
                     val statusColor = when (status) {
                         "Tiêu chuẩn", "Đạt chuẩn", "Bình thường" -> SuccessGreen
@@ -1865,16 +1968,31 @@ private fun SensorMetricCard(
 }
 
 /**
- * Biểu đồ vẽ xu hướng cân nặng
+ * Biểu đồ vẽ xu hướng cân nặng - Hỗ trợ chạm để chọn và xem lại bất kỳ lần đo nào
  */
 @Composable
 private fun WeightTrendChart(
     records: List<ScaleWeightRecord>,
+    selectedIndex: Int? = null,
+    onSelectRecord: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (records.isEmpty()) return
 
-    Canvas(modifier = modifier) {
+    val activeIndex = selectedIndex ?: (records.size - 1)
+
+    Canvas(
+        modifier = modifier.pointerInput(records) {
+            detectTapGestures { tapOffset ->
+                if (records.size > 1) {
+                    val stepX = size.width / (records.size - 1)
+                    val tappedIdx = ((tapOffset.x + stepX / 2f) / stepX).toInt()
+                        .coerceIn(0, records.size - 1)
+                    onSelectRecord(tappedIdx)
+                }
+            }
+        }
+    ) {
         val w = size.width
         val h = size.height
 
@@ -1885,7 +2003,7 @@ private fun WeightTrendChart(
         val stepX = w / (records.size - 1)
         val points = records.mapIndexed { index, rec ->
             val x = index * stepX
-            val y = (h - ((rec.weightKg - minW) / range * h)).toFloat().coerceIn(10f, h - 10f)
+            val y = (h - ((rec.weightKg - minW) / range * h)).toFloat().coerceIn(16f, h - 16f)
             Offset(x, y)
         }
 
@@ -1910,7 +2028,7 @@ private fun WeightTrendChart(
         drawPath(
             path = fillPath,
             brush = Brush.verticalGradient(
-                colors = listOf(CyanNeon.copy(alpha = 0.25f), Color.Transparent)
+                colors = listOf(CyanNeon.copy(alpha = 0.22f), Color.Transparent)
             )
         )
 
@@ -1930,18 +2048,47 @@ private fun WeightTrendChart(
             style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
         )
 
-        // Điểm sáng nổi bật ở lần đo cuối cùng
-        val lastPoint = points.last()
-        drawCircle(
-            color = CyanNeon.copy(alpha = 0.35f),
-            radius = 11.dp.toPx(),
-            center = lastPoint
-        )
-        drawCircle(
-            color = Color.White,
-            radius = 4.5f.dp.toPx(),
-            center = lastPoint
-        )
+        // Vẽ các điểm mốc trên biểu đồ (Điểm đang chọn sẽ nổi bật màu cam Mi Home)
+        points.forEachIndexed { i, pt ->
+            if (i == activeIndex) {
+                // Đường gióng dọc xuống trục
+                drawLine(
+                    color = Color(0xFFFF6E00).copy(alpha = 0.45f),
+                    start = Offset(pt.x, 4f),
+                    end = Offset(pt.x, h),
+                    strokeWidth = 1.dp.toPx()
+                )
+                // Vòng phát sáng lớn
+                drawCircle(
+                    color = Color(0xFFFF6E00).copy(alpha = 0.35f),
+                    radius = 12.dp.toPx(),
+                    center = pt
+                )
+                // Vòng màu cam
+                drawCircle(
+                    color = Color(0xFFFF6E00),
+                    radius = 6.5.dp.toPx(),
+                    center = pt
+                )
+                // Chấm trắng ở tâm
+                drawCircle(
+                    color = Color.White,
+                    radius = 3.dp.toPx(),
+                    center = pt
+                )
+            } else {
+                drawCircle(
+                    color = CyanNeon,
+                    radius = 4.dp.toPx(),
+                    center = pt
+                )
+                drawCircle(
+                    color = Color.White,
+                    radius = 1.8.dp.toPx(),
+                    center = pt
+                )
+            }
+        }
     }
 }
 
