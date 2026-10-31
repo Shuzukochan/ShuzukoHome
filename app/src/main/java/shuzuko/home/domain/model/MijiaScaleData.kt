@@ -40,10 +40,10 @@ data class MijiaScaleData(
     val heartRateBpm: Int = 78,
     val impedance: Double = 500.0,
     val bodyType: String = "Lean",
-    val bodyTypeVi: String = "Mảnh mai (Lean)",
+    val bodyTypeVi: String = "Mảnh mai",
     val standardWeightKg: Double = 62.3,
     val weightControlKg: Double = 10.2,
-    val fatControl: String = "Giữ nguyên (Keep weight)",
+    val fatControl: String = "Giữ nguyên cân nặng",
     val muscleControlKg: Double = 4.5,
     val isConnected: Boolean = true,
     val trendHistory: List<ScaleWeightRecord> = listOf(
@@ -62,46 +62,46 @@ data class MijiaScaleData(
 
 /**
  * Chuẩn hóa các giá trị trả về từ Home Assistant (bodymiscale custom integration)
- * sang các thể trạng tương ứng với biểu đồ 9 ô trong Mi Home.
+ * sang các thể trạng thuần Tiếng Việt tương ứng với biểu đồ 9 ô trong Mi Home.
  */
 fun normalizeBodyType(raw: String?, bmi: Double = 0.0, fatPct: Double = 0.0): Pair<String, String> {
     val rawLower = (raw ?: "").lowercase().trim().replace("-", "_")
     return when {
         rawLower.contains("blanced_skinny") || rawLower.contains("balanced_skinny") || rawLower == "lean" ->
-            Pair("Lean", "Mảnh mai (Lean)")
+            Pair("Lean", "Mảnh mai")
         rawLower.contains("skinny_muscular") || rawLower.contains("slim_muscular") ->
-            Pair("Slim & muscular", "Mảnh mai & Cơ bắp (Slim & muscular)")
+            Pair("Slim & muscular", "Mảnh mai cơ bắp")
         rawLower == "skinny" ->
-            if (fatPct in 0.1..9.9) Pair("Lean", "Mảnh mai (Lean)") else Pair("Underweight", "Thiếu cân (Underweight)")
+            if (fatPct in 0.1..9.9) Pair("Lean", "Mảnh mai") else Pair("Underweight", "Thiếu cân")
         rawLower.contains("underweight") ->
-            Pair("Underweight", "Thiếu cân (Underweight)")
+            Pair("Underweight", "Thiếu cân")
         rawLower.contains("thick_set") || rawLower.contains("athletic") ->
-            Pair("Athletic", "Cơ bắp VĐV (Athletic)")
+            Pair("Athletic", "Cơ bắp VĐV")
         rawLower.contains("balanced_muscular") || rawLower.contains("muscular") ->
-            Pair("Muscular", "Cơ bắp (Muscular)")
+            Pair("Muscular", "Cơ bắp")
         rawLower.contains("lack_exercise") || rawLower.contains("invisibly") || rawLower.contains("invisible") || rawLower.contains("hidden") ->
-            Pair("Invisibly obese", "Béo tiềm ẩn (Invisibly obese)")
+            Pair("Invisibly obese", "Béo tiềm ẩn")
         rawLower.contains("obese") || rawLower.contains("obesity") ->
-            Pair("Obese", "Béo phì (Obese)")
+            Pair("Obese", "Béo phì")
         rawLower.contains("overweight") ->
-            Pair("Overweight", "Thừa cân (Overweight)")
+            Pair("Overweight", "Thừa cân")
         rawLower.contains("balanced") || rawLower.contains("fit") ->
-            Pair("Fit", "Cân đối (Fit)")
+            Pair("Fit", "Cân đối")
         rawLower.contains("slim") ->
-            Pair("Slim", "Thon gọn (Slim)")
+            Pair("Slim", "Thon gọn")
         else -> {
             when {
-                bmi in 1.0..18.49 && fatPct < 10.0 -> Pair("Lean", "Mảnh mai (Lean)")
-                bmi in 1.0..18.49 && fatPct <= 20.0 -> Pair("Underweight", "Thiếu cân (Underweight)")
-                bmi in 1.0..18.49 && fatPct > 20.0 -> Pair("Invisibly obese", "Béo tiềm ẩn (Invisibly obese)")
-                bmi in 18.5..24.0 && fatPct < 10.0 -> Pair("Slim & muscular", "Mảnh mai & Cơ bắp (Slim & muscular)")
-                bmi in 18.5..24.0 && fatPct <= 16.0 -> Pair("Muscular", "Cơ bắp (Muscular)")
-                bmi in 18.5..24.0 && fatPct <= 21.0 -> Pair("Fit", "Cân đối (Fit)")
-                bmi in 18.5..24.0 && fatPct > 21.0 -> Pair("Overweight", "Thừa cân (Overweight)")
-                bmi > 24.0 && fatPct < 15.0 -> Pair("Athletic", "Cơ bắp VĐV (Athletic)")
-                bmi > 24.0 && fatPct <= 25.0 -> Pair("Overweight", "Thừa cân (Overweight)")
-                bmi > 24.0 -> Pair("Obese", "Béo phì (Obese)")
-                else -> Pair("Lean", "Mảnh mai (Lean)")
+                bmi in 1.0..18.49 && fatPct < 10.0 -> Pair("Lean", "Mảnh mai")
+                bmi in 1.0..18.49 && fatPct <= 20.0 -> Pair("Underweight", "Thiếu cân")
+                bmi in 1.0..18.49 && fatPct > 20.0 -> Pair("Invisibly obese", "Béo tiềm ẩn")
+                bmi in 18.5..24.0 && fatPct < 10.0 -> Pair("Slim & muscular", "Mảnh mai cơ bắp")
+                bmi in 18.5..24.0 && fatPct <= 16.0 -> Pair("Muscular", "Cơ bắp")
+                bmi in 18.5..24.0 && fatPct <= 21.0 -> Pair("Fit", "Cân đối")
+                bmi in 18.5..24.0 && fatPct > 21.0 -> Pair("Overweight", "Thừa cân")
+                bmi > 24.0 && fatPct < 15.0 -> Pair("Athletic", "Cơ bắp VĐV")
+                bmi > 24.0 && fatPct <= 25.0 -> Pair("Overweight", "Thừa cân")
+                bmi > 24.0 -> Pair("Obese", "Béo phì")
+                else -> Pair("Lean", "Mảnh mai")
             }
         }
     }

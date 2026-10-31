@@ -1608,7 +1608,7 @@ class HomeAssistantRepositoryImpl(
         val stdWeight = Math.round(22.0 * userHeightM * userHeightM * 10.0) / 10.0
         val weightDiff = Math.round((stdWeight - finalWeight) * 10.0) / 10.0
         val muscleDiff = Math.round(((stdWeight * 0.45) - finalMuscleKg).coerceAtLeast(0.0) * 10.0) / 10.0
-        val fatCtrl = if (finalFatPct < 10.0) "Giữ nguyên (Keep weight)" else if (finalFatPct > 20.0) "Giảm bớt mỡ" else "Duy trì ổn định"
+        val fatCtrl = if (finalFatPct < 10.0) "Giữ nguyên cân nặng" else if (finalFatPct > 20.0) "Cần giảm mỡ" else "Duy trì ổn định"
 
         val adviceText = if (calcBmi < 18.5) {
             "Bạn đang có thể trạng gầy, dễ dẫn đến thiếu hụt dinh dưỡng và rối loạn chuyển hóa. Nên ăn đủ 3 bữa đúng giờ và bổ sung nhiều thực phẩm giàu đạm để tăng cường dưỡng chất cần thiết."

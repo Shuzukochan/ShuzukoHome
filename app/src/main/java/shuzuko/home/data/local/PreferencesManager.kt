@@ -478,7 +478,7 @@ class PreferencesManager(context: Context) {
                     bodyTypeVi = normalizedBtVi,
                     standardWeightKg = json.optDouble("standardWeightKg", 62.3),
                     weightControlKg = json.optDouble("weightControlKg", 10.2),
-                    fatControl = json.optString("fatControl", "Giữ nguyên (Keep weight)"),
+                    fatControl = json.optString("fatControl", "Giữ nguyên cân nặng").replace(" (Keep weight)", ""),
                     muscleControlKg = json.optDouble("muscleControlKg", 4.5),
                     isConnected = json.optBoolean("isConnected", true),
                     trendHistory = if (records.isNotEmpty()) records else MijiaScaleData().trendHistory
