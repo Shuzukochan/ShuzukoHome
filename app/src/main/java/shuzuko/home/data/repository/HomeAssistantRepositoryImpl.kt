@@ -17,6 +17,12 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import com.google.firebase.FirebaseApp
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.tasks.await
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONArray
@@ -72,9 +78,10 @@ class HomeAssistantRepositoryImpl(
     private val _lightsFlow = MutableStateFlow<List<SmartLight>>(preferencesManager.loadCachedLights())
     override val lightsFlow: StateFlow<List<SmartLight>> = _lightsFlow.asStateFlow()
 
-    // Cân thông minh Mijia Body Composition Scale S400
-    private val _scaleDataFlow = MutableStateFlow<MijiaScaleData?>(preferencesManager.loadCachedScaleData())
+    // Cân thông minh Mijia Body Composition Scale S400 (Dữ liệu từ Home Assistant và Cloud Database, không lưu local máy)
+    private val _scaleDataFlow = MutableStateFlow<MijiaScaleData?>(null)
     override val scaleDataFlow: StateFlow<MijiaScaleData?> = _scaleDataFlow.asStateFlow()
+    private var lastDetectedScaleWeightEntityId: String? = null
 
     // Nồi chiên không dầu Mi Smart Air Fryer
     private val _airFryerDataFlow = MutableStateFlow<AirFryerData?>(preferencesManager.loadCachedAirFryerData())
@@ -253,10 +260,27 @@ class HomeAssistantRepositoryImpl(
                     _lightsFlow.value = lights
                     preferencesManager.saveCachedLights(lights)
 
-                    // 3. Phân tích Cân thông minh Mijia S400
-                    val scaleData = parseScaleFromJson(jsonArray)
-                    _scaleDataFlow.value = scaleData
-                    preferencesManager.saveCachedScaleData(scaleData)
+                    // 3. Phân tích Cân thông minh Mijia S400 (Trực tiếp từ Home Assistant và Database Cloud)
+                    val rawScaleData = parseScaleFromJson(jsonArray)
+                    val weightEid = lastDetectedScaleWeightEntityId
+                    val historyRecords = if (!weightEid.isNullOrBlank()) {
+                        val haHistory = fetchScaleHistoryFromHa(cleanUrl, cleanToken, weightEid)
+                        if (haHistory.isNotEmpty()) {
+                            haHistory
+                        } else {
+                            fetchScaleHistoryFromCloud()
+                        }
+                    } else {
+                        fetchScaleHistoryFromCloud()
+                    }
+
+                    val finalScaleData = if (historyRecords.isNotEmpty()) {
+                        rawScaleData.copy(trendHistory = historyRecords)
+                    } else {
+                        rawScaleData
+                    }
+                    _scaleDataFlow.value = finalScaleData
+                    syncScaleRecordToCloud(finalScaleData)
 
                     // 4. Phân tích Nồi chiên không dầu Mi Smart Air Fryer
                     val fryerData = parseAirFryerFromJson(jsonArray)
@@ -1410,7 +1434,7 @@ class HomeAssistantRepositoryImpl(
     }
 
     private fun parseScaleFromJson(jsonArray: JSONArray): MijiaScaleData {
-        val current = _scaleDataFlow.value ?: preferencesManager.loadCachedScaleData()
+        val current = _scaleDataFlow.value ?: MijiaScaleData()
         var primaryWeight: Double? = null
         var fallbackWeight: Double? = null
         var idealWeightFromHa: Double? = null
@@ -1494,6 +1518,7 @@ class HomeAssistantRepositoryImpl(
 
                     if (isExplicitWeightSensor) {
                         primaryWeight = stateNum
+                        lastDetectedScaleWeightEntityId = entity.optString("entity_id", "")
                         val lastChanged = entity.optString("last_changed", "")
                         if (lastChanged.isNotBlank()) {
                             try {
@@ -1508,6 +1533,9 @@ class HomeAssistantRepositoryImpl(
                         }
                     } else if (primaryWeight == null) {
                         fallbackWeight = stateNum
+                        if (lastDetectedScaleWeightEntityId == null) {
+                            lastDetectedScaleWeightEntityId = entity.optString("entity_id", "")
+                        }
                     }
                 }
 
@@ -2531,6 +2559,226 @@ class HomeAssistantRepositoryImpl(
             _dailyEnergyHistoryFlow.value = fallback
             Result.success(fallback)
         }
+    }
+
+    private suspend fun fetchScaleHistoryFromHa(
+        cleanUrl: String,
+        cleanToken: String,
+        weightEntityId: String,
+        days: Int = 90
+    ): List<shuzuko.home.domain.model.ScaleWeightRecord> = withContext(Dispatchers.IO) {
+        try {
+            val calStart = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                add(Calendar.DAY_OF_YEAR, -days)
+            }
+            val calEnd = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                add(Calendar.DAY_OF_YEAR, 1)
+            }
+            val isoFormatter = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
+            val isoStart = isoFormatter.format(calStart.time)
+            val isoEnd = isoFormatter.format(calEnd.time)
+            val encodedEnd = URLEncoder.encode(isoEnd, "UTF-8")
+
+            val historyUrl = "$cleanUrl/api/history/period/$isoStart?filter_entity_id=$weightEntityId&end_time=$encodedEnd"
+            val request = Request.Builder()
+                .url(historyUrl)
+                .header("Authorization", "Bearer $cleanToken")
+                .header("Content-Type", "application/json")
+                .get()
+                .build()
+
+            val records = mutableListOf<shuzuko.home.domain.model.ScaleWeightRecord>()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@withContext emptyList()
+                val body = response.body?.string().orEmpty()
+                val outerArray = JSONArray(body)
+                val isoParser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
+                    timeZone = TimeZone.getTimeZone("UTC")
+                }
+                val labelFormat = SimpleDateFormat("dd/MM", Locale.getDefault())
+                val fullTimeFormat = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
+
+                for (a in 0 until outerArray.length()) {
+                    val arr = outerArray.optJSONArray(a) ?: continue
+                    for (i in 0 until arr.length()) {
+                        val stateObj = arr.optJSONObject(i) ?: continue
+                        val stateStr = stateObj.optString("state", "")
+                        val weight = stateStr.toDoubleOrNull() ?: continue
+                        if (weight < 20.0 || weight > 250.0) continue
+
+                        val rawDateStr = stateObj.optString("last_changed").takeIf { it.isNotBlank() }
+                            ?: stateObj.optString("last_updated").takeIf { it.isNotBlank() }
+                            ?: continue
+
+                        val date = try {
+                            val cleanDate = if (rawDateStr.length >= 19) rawDateStr.substring(0, 19) else rawDateStr
+                            isoParser.parse(cleanDate)
+                        } catch (_: Exception) { null } ?: continue
+
+                        val dateLabel = labelFormat.format(date)
+                        val fullTime = fullTimeFormat.format(date)
+                        val roundedWeight = Math.round(weight * 10.0) / 10.0
+
+                        val attrs = stateObj.optJSONObject("attributes") ?: JSONObject()
+                        val heightM = 1.69
+                        val bmi = attrs.optDouble("bmi", Math.round((roundedWeight / (heightM * heightM)) * 10.0) / 10.0)
+                        val bodyFat = attrs.optDouble("body_fat", 7.1)
+                        val muscle = attrs.optDouble("muscle_mass", Math.round(roundedWeight * 0.88 * 10.0) / 10.0)
+                        val skeletalMuscle = attrs.optDouble("skeletal_muscle_mass", Math.round(roundedWeight * 0.49 * 10.0) / 10.0)
+                        val bodyCell = attrs.optDouble("body_cell_mass", Math.round(roundedWeight * 0.62 * 10.0) / 10.0)
+                        val water = attrs.optDouble("water", 67.9)
+                        val visceral = attrs.optInt("visceral_fat", 1)
+                        val metabolicAge = attrs.optInt("metabolic_age", 19)
+                        val bone = attrs.optDouble("bone_mass", 2.6)
+                        val protein = attrs.optDouble("protein", 19.8)
+                        val heartRate = attrs.optInt("heart_rate", 78)
+                        val bmr = attrs.optInt("bmr", 1422)
+                        val ecwTbw = attrs.optDouble("ecw_tbw_ratio", 0.39)
+                        val score = attrs.optInt("body_score", if (bmi in 18.5..24.0) 85 else 82)
+                        val fatFree = Math.round((roundedWeight * (1.0 - (bodyFat / 100.0))) * 10.0) / 10.0
+                        val (_, typeVi) = shuzuko.home.domain.model.normalizeBodyType(
+                            attrs.optString("body_type", "Lean"),
+                            bmi,
+                            bodyFat
+                        )
+
+                        records.add(
+                            shuzuko.home.domain.model.ScaleWeightRecord(
+                                dateLabel = dateLabel,
+                                weightKg = roundedWeight,
+                                timestamp = date.time,
+                                fullTime = fullTime,
+                                bmi = bmi,
+                                bodyFatPercentage = bodyFat,
+                                muscleMassKg = muscle,
+                                bodyScore = score,
+                                bodyWaterPercentage = water,
+                                visceralFatRating = visceral,
+                                metabolicAge = metabolicAge,
+                                skeletalMuscleMassKg = skeletalMuscle,
+                                bodyCellMassKg = bodyCell,
+                                boneMineralMassKg = bone,
+                                proteinPercentage = protein,
+                                fatFreeBodyWeightKg = fatFree,
+                                heartRateBpm = heartRate,
+                                ecwTbwRatio = ecwTbw,
+                                bmrKcal = bmr,
+                                bodyTypeVi = typeVi
+                            )
+                        )
+                    }
+                }
+            }
+
+            records.sortedBy { it.timestamp }
+                .distinctBy { it.dateLabel }
+                .takeLast(20)
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private suspend fun fetchScaleHistoryFromCloud(): List<shuzuko.home.domain.model.ScaleWeightRecord> = withContext(Dispatchers.IO) {
+        try {
+            val user = preferencesManager.currentUserFlow.value
+            val uid = user?.uid
+            val firestoreInstance = try {
+                FirebaseFirestore.getInstance(FirebaseApp.getInstance(), "shuzukodatabase")
+            } catch (_: Exception) {
+                FirebaseFirestore.getInstance()
+            }
+
+            val colRef = if (!uid.isNullOrBlank()) {
+                firestoreInstance.collection("users").document(uid).collection("scale_history")
+            } else {
+                firestoreInstance.collection("scale_history")
+            }
+
+            val snapshot = colRef.orderBy("timestamp", Query.Direction.ASCENDING).limit(30).get().await()
+            val list = mutableListOf<shuzuko.home.domain.model.ScaleWeightRecord>()
+            for (doc in snapshot.documents) {
+                val weight = doc.getDouble("weightKg") ?: continue
+                val label = doc.getString("dateLabel") ?: ""
+                val fullTime = doc.getString("fullTime") ?: ""
+                list.add(
+                    shuzuko.home.domain.model.ScaleWeightRecord(
+                        dateLabel = label,
+                        weightKg = weight,
+                        timestamp = doc.getLong("timestamp") ?: 0L,
+                        fullTime = fullTime,
+                        bmi = doc.getDouble("bmi") ?: 18.3,
+                        bodyFatPercentage = doc.getDouble("bodyFatPercentage") ?: 7.1,
+                        muscleMassKg = doc.getDouble("muscleMassKg") ?: 46.0,
+                        bodyScore = doc.getLong("bodyScore")?.toInt() ?: 82,
+                        bodyWaterPercentage = doc.getDouble("bodyWaterPercentage") ?: 67.9,
+                        visceralFatRating = doc.getLong("visceralFatRating")?.toInt() ?: 1,
+                        metabolicAge = doc.getLong("metabolicAge")?.toInt() ?: 19,
+                        skeletalMuscleMassKg = doc.getDouble("skeletalMuscleMassKg") ?: 25.8,
+                        bodyCellMassKg = doc.getDouble("bodyCellMassKg") ?: 32.8,
+                        boneMineralMassKg = doc.getDouble("boneMineralMassKg") ?: 2.6,
+                        proteinPercentage = doc.getDouble("proteinPercentage") ?: 19.8,
+                        fatFreeBodyWeightKg = doc.getDouble("fatFreeBodyWeightKg") ?: 48.7,
+                        heartRateBpm = doc.getLong("heartRateBpm")?.toInt() ?: 78,
+                        ecwTbwRatio = doc.getDouble("ecwTbwRatio") ?: 0.39,
+                        bmrKcal = doc.getLong("bmrKcal")?.toInt() ?: 1422,
+                        bodyTypeVi = doc.getString("bodyTypeVi") ?: "Mảnh mai"
+                    )
+                )
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun syncScaleRecordToCloud(data: MijiaScaleData) {
+        try {
+            val user = preferencesManager.currentUserFlow.value
+            val uid = user?.uid
+            val record = data.trendHistory.lastOrNull() ?: return
+            val docId = if (record.timestamp > 0L) record.timestamp.toString() else record.fullTime.replace("/", "-").replace(" ", "_").replace(":", "-")
+            if (docId.isBlank()) return
+
+            val docData = hashMapOf(
+                "weightKg" to record.weightKg,
+                "fullTime" to record.fullTime,
+                "dateLabel" to record.dateLabel,
+                "bmi" to record.bmi,
+                "bodyFatPercentage" to record.bodyFatPercentage,
+                "muscleMassKg" to record.muscleMassKg,
+                "bodyScore" to record.bodyScore,
+                "bodyWaterPercentage" to record.bodyWaterPercentage,
+                "visceralFatRating" to record.visceralFatRating,
+                "metabolicAge" to record.metabolicAge,
+                "skeletalMuscleMassKg" to record.skeletalMuscleMassKg,
+                "bodyCellMassKg" to record.bodyCellMassKg,
+                "boneMineralMassKg" to record.boneMineralMassKg,
+                "proteinPercentage" to record.proteinPercentage,
+                "fatFreeBodyWeightKg" to record.fatFreeBodyWeightKg,
+                "heartRateBpm" to record.heartRateBpm,
+                "ecwTbwRatio" to record.ecwTbwRatio,
+                "bmrKcal" to record.bmrKcal,
+                "bodyTypeVi" to record.bodyTypeVi,
+                "timestamp" to (if (record.timestamp > 0L) record.timestamp else System.currentTimeMillis()),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+
+            val firestoreInstance = try {
+                FirebaseFirestore.getInstance(FirebaseApp.getInstance(), "shuzukodatabase")
+            } catch (_: Exception) {
+                FirebaseFirestore.getInstance()
+            }
+
+            val colRef = if (!uid.isNullOrBlank()) {
+                firestoreInstance.collection("users").document(uid).collection("scale_history")
+            } else {
+                firestoreInstance.collection("scale_history")
+            }
+
+            colRef.document(docId).set(docData, SetOptions.merge())
+        } catch (_: Exception) {}
     }
 
     private fun parseHaDateToLocalDate(raw: String, zoneId: java.time.ZoneId): java.time.LocalDate? {

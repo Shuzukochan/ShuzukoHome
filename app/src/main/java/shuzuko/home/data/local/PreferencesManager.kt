@@ -38,12 +38,13 @@ class PreferencesManager(context: Context) {
     val electricPricingFlow: StateFlow<ElectricityPricingConfig> = _electricPricingFlow.asStateFlow()
 
     init {
-        // Dọn dẹp sạch sẽ các key lưu tạm số điện trước đây (đảm bảo không còn dữ liệu local nào)
+        // Dọn dẹp sạch sẽ các key lưu tạm số điện và sức khỏe (đảm bảo không lưu dữ liệu trên bộ nhớ máy)
         prefs.edit().apply {
             remove("daily_energy_snapshots")
             remove("month_start_date")
             remove("month_start_kwh")
             remove("last_total_kwh")
+            remove("cached_scale_data")
             apply()
         }
     }
@@ -399,184 +400,13 @@ class PreferencesManager(context: Context) {
     }
 
     fun loadCachedScaleData(): MijiaScaleData {
-        val str = prefs.getString("cached_scale_data", null) ?: return MijiaScaleData()
-        return try {
-            val json = JSONObject(str)
-            val trendArr = json.optJSONArray("trendHistory")
-            val records = mutableListOf<ScaleWeightRecord>()
-            if (trendArr != null) {
-                for (i in 0 until trendArr.length()) {
-                    val obj = trendArr.getJSONObject(i)
-                    val rawLabel = obj.getString("dateLabel")
-                    val normalizedLabel = if (rawLabel.contains("/")) {
-                        val parts = rawLabel.split("/")
-                        if (parts.size == 2 && (parts[1].toIntOrNull() ?: 0) > 12) {
-                            "${parts[1]}/${parts[0]}"
-                        } else rawLabel
-                    } else rawLabel
-
-                    records.add(
-                        ScaleWeightRecord(
-                            dateLabel = normalizedLabel,
-                            weightKg = obj.optDouble("weightKg", 52.4),
-                            timestamp = obj.optLong("timestamp", 0L),
-                            fullTime = obj.optString("fullTime", ""),
-                            bmi = obj.optDouble("bmi", 18.3),
-                            bodyFatPercentage = obj.optDouble("bodyFatPercentage", 7.1),
-                            muscleMassKg = obj.optDouble("muscleMassKg", 46.0),
-                            bodyScore = obj.optInt("bodyScore", 82),
-                            bodyWaterPercentage = obj.optDouble("bodyWaterPercentage", 67.9),
-                            visceralFatRating = obj.optInt("visceralFatRating", 1),
-                            metabolicAge = obj.optInt("metabolicAge", 19),
-                            skeletalMuscleMassKg = obj.optDouble("skeletalMuscleMassKg", 25.8),
-                            bodyCellMassKg = obj.optDouble("bodyCellMassKg", 32.8),
-                            boneMineralMassKg = obj.optDouble("boneMineralMassKg", 2.6),
-                            proteinPercentage = obj.optDouble("proteinPercentage", 19.8),
-                            fatFreeBodyWeightKg = obj.optDouble("fatFreeBodyWeightKg", 48.7),
-                            heartRateBpm = obj.optInt("heartRateBpm", 78),
-                            ecwTbwRatio = obj.optDouble("ecwTbwRatio", 0.39),
-                            bmrKcal = obj.optInt("bmrKcal", 1422),
-                            bodyTypeVi = obj.optString("bodyTypeVi", "Mảnh mai")
-                        )
-                    )
-                }
-            }
-            val rawTime = json.optString("lastMeasuredTime", "16/10/2026 00:49")
-            val normalizedTime = if (rawTime.contains("/")) {
-                val tParts = rawTime.trim().split(" ")
-                val dParts = tParts[0].split("/")
-                if (dParts.size == 3 && (dParts[1].toIntOrNull() ?: 0) > 12) {
-                    val timeSuffix = if (tParts.size > 1) " " + tParts.drop(1).joinToString(" ") else ""
-                    "${dParts[1]}/${dParts[0]}/${dParts[2]}$timeSuffix"
-                } else rawTime
-            } else rawTime
-
-                val rawCachedType = json.optString("bodyType", "Lean")
-                val (normalizedBt, normalizedBtVi) = shuzuko.home.domain.model.normalizeBodyType(
-                    rawCachedType,
-                    json.optDouble("bmi", 18.3),
-                    json.optDouble("bodyFatPercentage", 7.1)
-                )
-
-                MijiaScaleData(
-                    weightKg = json.optDouble("weightKg", 52.4),
-                    lastMeasuredTime = normalizedTime,
-                    weightStatus = json.optString("weightStatus", "Thiếu cân"),
-                    weightStatusEn = json.optString("weightStatusEn", "Under"),
-                    weightChangeDiffKg = json.optDouble("weightChangeDiffKg", 0.6),
-                    weightChangeDays = json.optInt("weightChangeDays", 4),
-                    bmi = json.optDouble("bmi", 18.3),
-                    bodyFatPercentage = json.optDouble("bodyFatPercentage", 7.1),
-                    muscleMassKg = json.optDouble("muscleMassKg", 46.0),
-                    bodyScore = json.optInt("bodyScore", 82),
-                    bodyScoreAdvice = json.optString("bodyScoreAdvice", MijiaScaleData().bodyScoreAdvice),
-                    bodyWaterMassKg = json.optDouble("bodyWaterMassKg", 35.4),
-                    fatMassKg = json.optDouble("fatMassKg", 3.6),
-                    boneMineralMassKg = json.optDouble("boneMineralMassKg", 2.6),
-                    proteinMassKg = json.optDouble("proteinMassKg", 10.0),
-                    musclePercentage = json.optDouble("musclePercentage", 88.1),
-                    bodyWaterPercentage = json.optDouble("bodyWaterPercentage", 67.9),
-                    extracellularWaterKg = json.optDouble("extracellularWaterKg", 13.8),
-                    intracellularWaterKg = json.optDouble("intracellularWaterKg", 21.6),
-                    ecwTbwRatio = json.optDouble("ecwTbwRatio", 0.39),
-                    proteinPercentage = json.optDouble("proteinPercentage", 19.8),
-                    boneMineralPercentage = json.optDouble("boneMineralPercentage", 5.0),
-                    skeletalMuscleMassKg = json.optDouble("skeletalMuscleMassKg", 25.6),
-                    bodyCellMassKg = json.optDouble("bodyCellMassKg", 32.5),
-                    visceralFatRating = json.optInt("visceralFatRating", 1),
-                    bmrKcal = json.optInt("bmrKcal", 1418),
-                    metabolicAge = json.optInt("metabolicAge", 19),
-                    waistToHipRatio = json.optDouble("waistToHipRatio", 1.0),
-                    bodyAgeYears = json.optInt("bodyAgeYears", 19),
-                    fatFreeBodyWeightKg = json.optDouble("fatFreeBodyWeightKg", 48.5),
-                    heartRateBpm = json.optInt("heartRateBpm", 78),
-                    impedance = json.optDouble("impedance", 500.0),
-                    bodyType = normalizedBt,
-                    bodyTypeVi = normalizedBtVi,
-                    standardWeightKg = json.optDouble("standardWeightKg", 62.3),
-                    weightControlKg = json.optDouble("weightControlKg", 10.2),
-                    fatControl = json.optString("fatControl", "Giữ nguyên cân nặng").replace(" (Keep weight)", ""),
-                    muscleControlKg = json.optDouble("muscleControlKg", 4.5),
-                    isConnected = json.optBoolean("isConnected", true),
-                    trendHistory = if (records.isNotEmpty()) records else MijiaScaleData().trendHistory
-                )
-        } catch (_: Exception) {
-            MijiaScaleData()
-        }
+        // Dữ liệu sức khỏe không lưu trữ trên bộ nhớ máy, lấy trực tiếp từ Home Assistant và Database Cloud
+        return MijiaScaleData()
     }
 
     fun saveCachedScaleData(data: MijiaScaleData) {
-        try {
-            val json = JSONObject().apply {
-                put("weightKg", data.weightKg)
-                put("lastMeasuredTime", data.lastMeasuredTime)
-                put("weightStatus", data.weightStatus)
-                put("weightStatusEn", data.weightStatusEn)
-                put("weightChangeDiffKg", data.weightChangeDiffKg)
-                put("weightChangeDays", data.weightChangeDays)
-                put("bmi", data.bmi)
-                put("bodyFatPercentage", data.bodyFatPercentage)
-                put("muscleMassKg", data.muscleMassKg)
-                put("bodyScore", data.bodyScore)
-                put("bodyScoreAdvice", data.bodyScoreAdvice)
-                put("bodyWaterMassKg", data.bodyWaterMassKg)
-                put("fatMassKg", data.fatMassKg)
-                put("boneMineralMassKg", data.boneMineralMassKg)
-                put("proteinMassKg", data.proteinMassKg)
-                put("musclePercentage", data.musclePercentage)
-                put("bodyWaterPercentage", data.bodyWaterPercentage)
-                put("extracellularWaterKg", data.extracellularWaterKg)
-                put("intracellularWaterKg", data.intracellularWaterKg)
-                put("ecwTbwRatio", data.ecwTbwRatio)
-                put("proteinPercentage", data.proteinPercentage)
-                put("boneMineralPercentage", data.boneMineralPercentage)
-                put("skeletalMuscleMassKg", data.skeletalMuscleMassKg)
-                put("bodyCellMassKg", data.bodyCellMassKg)
-                put("visceralFatRating", data.visceralFatRating)
-                put("bmrKcal", data.bmrKcal)
-                put("metabolicAge", data.metabolicAge)
-                put("waistToHipRatio", data.waistToHipRatio)
-                put("bodyAgeYears", data.bodyAgeYears)
-                put("fatFreeBodyWeightKg", data.fatFreeBodyWeightKg)
-                put("heartRateBpm", data.heartRateBpm)
-                put("impedance", data.impedance)
-                put("bodyType", data.bodyType)
-                put("bodyTypeVi", data.bodyTypeVi)
-                put("standardWeightKg", data.standardWeightKg)
-                put("weightControlKg", data.weightControlKg)
-                put("fatControl", data.fatControl)
-                put("muscleControlKg", data.muscleControlKg)
-                put("isConnected", data.isConnected)
-                val trendArr = JSONArray()
-                for (rec in data.trendHistory) {
-                    val rObj = JSONObject().apply {
-                        put("dateLabel", rec.dateLabel)
-                        put("weightKg", rec.weightKg)
-                        put("timestamp", rec.timestamp)
-                        put("fullTime", rec.fullTime)
-                        put("bmi", rec.bmi)
-                        put("bodyFatPercentage", rec.bodyFatPercentage)
-                        put("muscleMassKg", rec.muscleMassKg)
-                        put("bodyScore", rec.bodyScore)
-                        put("bodyWaterPercentage", rec.bodyWaterPercentage)
-                        put("visceralFatRating", rec.visceralFatRating)
-                        put("metabolicAge", rec.metabolicAge)
-                        put("skeletalMuscleMassKg", rec.skeletalMuscleMassKg)
-                        put("bodyCellMassKg", rec.bodyCellMassKg)
-                        put("boneMineralMassKg", rec.boneMineralMassKg)
-                        put("proteinPercentage", rec.proteinPercentage)
-                        put("fatFreeBodyWeightKg", rec.fatFreeBodyWeightKg)
-                        put("heartRateBpm", rec.heartRateBpm)
-                        put("ecwTbwRatio", rec.ecwTbwRatio)
-                        put("bmrKcal", rec.bmrKcal)
-                        put("bodyTypeVi", rec.bodyTypeVi)
-                    }
-                    trendArr.put(rObj)
-                }
-                put("trendHistory", trendArr)
-            }
-            prefs.edit().putString("cached_scale_data", json.toString()).apply()
-        } catch (_: Exception) {}
+        // Không lưu trữ dữ liệu sức khỏe trên bộ nhớ máy cục bộ theo yêu cầu của người dùng
+        prefs.edit().remove("cached_scale_data").apply()
     }
 
     fun loadCachedAirFryerData(): AirFryerData {
