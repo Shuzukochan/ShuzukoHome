@@ -260,11 +260,13 @@ fun ScaleScreen(
                 Row(
                     verticalAlignment = Alignment.Bottom
                 ) {
-                    val intPart = displayedData.weightKg.toInt()
-                    val decPart = ((displayedData.weightKg - intPart) * 10).toInt()
+                    val formattedWeight = String.format(Locale.US, "%.1f", displayedData.weightKg)
+                    val weightParts = formattedWeight.split(".")
+                    val intPart = weightParts.getOrNull(0) ?: "0"
+                    val decPart = weightParts.getOrNull(1) ?: "0"
 
                     Text(
-                        text = "$intPart",
+                        text = intPart,
                         fontSize = 68.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = textPrimary,
