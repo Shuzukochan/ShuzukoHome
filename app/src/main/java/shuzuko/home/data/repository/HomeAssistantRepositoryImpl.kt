@@ -1470,7 +1470,15 @@ class HomeAssistantRepositoryImpl(
 
             val isScaleRelated = entityId.contains("scale") || entityId.contains("s400") || entityId.contains("mijia") ||
                     entityId.contains("body_composition") || friendlyName.contains("cân") || friendlyName.contains("scale") ||
-                    entityId.contains("bodymiscale")
+                    entityId.contains("bodymiscale") ||
+                    entityId.contains("body_cell_mass") || entityId.contains("cell_mass") || entityId.contains("body_cell") || friendlyName.contains("tế bào") || friendlyName.contains("cell mass") ||
+                    entityId.contains("extracellular") || entityId.contains("intracellular") ||
+                    entityId.contains("ecw") || entityId.contains("icw") || entityId.contains("tbw") ||
+                    entityId.contains("skeletal_muscle") || entityId.contains("muscle_mass") ||
+                    entityId.contains("bone_mass") || entityId.contains("metabolic_age") ||
+                    entityId.contains("body_score") || entityId.contains("body_type") ||
+                    entityId.contains("visceral") || entityId.contains("protein") ||
+                    entityId.contains("lean_mass") || entityId.contains("fat_free")
 
             if (isScaleRelated) {
                 // Đọc từ attributes nếu entity gộp dữ liệu
@@ -1559,22 +1567,22 @@ class HomeAssistantRepositoryImpl(
                 }
 
                 // Khối lượng tế bào cơ thể (Body Cell Mass)
-                if (stateNum != null && (entityId.contains("body_cell_mass") || entityId.contains("cell_mass") || friendlyName.contains("tế bào"))) {
+                if (stateNum != null && (entityId.contains("body_cell_mass") || entityId.contains("cell_mass") || entityId.contains("body_cell") || friendlyName.contains("tế bào") || friendlyName.contains("cell mass"))) {
                     bodyCellMass = stateNum
                 }
 
                 // Extracellular Water (ECW)
-                if (stateNum != null && (entityId.contains("extracellular_water") || entityId.contains("extracellular") || (entityId.contains("ecw") && !entityId.contains("ratio") && !entityId.contains("tbw")) || friendlyName.contains("ngoài tế bào"))) {
+                if (stateNum != null && (entityId.contains("extracellular_water") || entityId.contains("extracellular") || (entityId.contains("ecw") && !entityId.contains("ratio") && !entityId.contains("tbw")) || friendlyName.contains("ngoài tế bào") || friendlyName.contains("extracellular"))) {
                     extracellularWater = stateNum
                 }
 
                 // Intracellular Water (ICW)
-                if (stateNum != null && (entityId.contains("intracellular_water") || entityId.contains("intracellular") || entityId.contains("icw") || friendlyName.contains("trong tế bào"))) {
+                if (stateNum != null && (entityId.contains("intracellular_water") || entityId.contains("intracellular") || entityId.contains("icw") || friendlyName.contains("trong tế bào") || friendlyName.contains("intracellular"))) {
                     intracellularWater = stateNum
                 }
 
                 // ECW/TBW Ratio
-                if (stateNum != null && (entityId.contains("ecw_tbw") || entityId.contains("ecw_to_tbw") || (entityId.contains("ratio") && entityId.contains("ecw")) || friendlyName.contains("ecw/tbw") || (friendlyName.contains("ecw") && friendlyName.contains("tbw")))) {
+                if (stateNum != null && (entityId.contains("ecw_tbw") || entityId.contains("ecw_to_tbw") || (entityId.contains("ratio") && entityId.contains("ecw")) || friendlyName.contains("ecw/tbw") || (friendlyName.contains("ecw") && friendlyName.contains("tbw")) || friendlyName.contains("ecw ratio"))) {
                     ecwTbwRatio = stateNum
                 }
 
@@ -1699,12 +1707,14 @@ class HomeAssistantRepositoryImpl(
             visceralFatRating = finalVisceral,
             metabolicAge = finalMetabolicAge,
             skeletalMuscleMassKg = Math.round(finalSkeletalMuscleKg * 10.0) / 10.0,
-            bodyCellMassKg = Math.round(finalBodyCellMassKg * 10.0) / 10.0,
+            bodyCellMassKg = Math.round(finalBodyCellMassKg * 100.0) / 100.0,
             boneMineralMassKg = finalBoneKg,
             proteinPercentage = finalProteinPct,
             fatFreeBodyWeightKg = finalFatFreeKg,
             heartRateBpm = finalHeartRate,
-            ecwTbwRatio = finalEcwTbwRatio,
+            ecwTbwRatio = if (finalEcwTbwRatio > 1.0) Math.round(finalEcwTbwRatio * 10.0) / 10.0 else Math.round(finalEcwTbwRatio * 1000.0) / 10.0,
+            extracellularWaterKg = Math.round(finalExtracellularWaterKg * 100.0) / 100.0,
+            intracellularWaterKg = Math.round(finalIntracellularWaterKg * 100.0) / 100.0,
             bmrKcal = finalBmr,
             bodyTypeVi = localizedType
         )
@@ -1730,12 +1740,12 @@ class HomeAssistantRepositoryImpl(
             bodyFatPercentage = finalFatPct,
             muscleMassKg = Math.round(finalMuscleKg * 10.0) / 10.0,
             skeletalMuscleMassKg = Math.round(finalSkeletalMuscleKg * 10.0) / 10.0,
-            bodyCellMassKg = Math.round(finalBodyCellMassKg * 10.0) / 10.0,
+            bodyCellMassKg = Math.round(finalBodyCellMassKg * 100.0) / 100.0,
             bodyWaterPercentage = finalWaterPct,
             bodyWaterMassKg = Math.round(finalWeight * (finalWaterPct / 100.0) * 10.0) / 10.0,
-            extracellularWaterKg = Math.round(finalExtracellularWaterKg * 10.0) / 10.0,
-            intracellularWaterKg = Math.round(finalIntracellularWaterKg * 10.0) / 10.0,
-            ecwTbwRatio = Math.round(finalEcwTbwRatio * 100.0) / 100.0,
+            extracellularWaterKg = Math.round(finalExtracellularWaterKg * 100.0) / 100.0,
+            intracellularWaterKg = Math.round(finalIntracellularWaterKg * 100.0) / 100.0,
+            ecwTbwRatio = if (finalEcwTbwRatio > 1.0) Math.round(finalEcwTbwRatio * 10.0) / 10.0 else Math.round(finalEcwTbwRatio * 1000.0) / 10.0,
             proteinPercentage = finalProteinPct,
             proteinMassKg = Math.round(finalWeight * (finalProteinPct / 100.0) * 10.0) / 10.0,
             boneMineralMassKg = finalBoneKg,
@@ -1744,6 +1754,7 @@ class HomeAssistantRepositoryImpl(
             impedance = finalImpedance,
             bmrKcal = finalBmr,
             metabolicAge = finalMetabolicAge,
+            bodyAgeYears = finalMetabolicAge,
             bodyScore = finalBodyScore,
             bodyScoreAdvice = adviceText,
             bodyType = normalizedType,

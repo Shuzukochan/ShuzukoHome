@@ -174,6 +174,9 @@ fun ScaleScreen(
                     fatFreeBodyWeightKg = if (rec.fatFreeBodyWeightKg > 0.0) rec.fatFreeBodyWeightKg else data.fatFreeBodyWeightKg,
                     heartRateBpm = if (rec.heartRateBpm > 0) rec.heartRateBpm else data.heartRateBpm,
                     ecwTbwRatio = if (rec.ecwTbwRatio > 0.0) rec.ecwTbwRatio else data.ecwTbwRatio,
+                    extracellularWaterKg = if (rec.extracellularWaterKg > 0.0) rec.extracellularWaterKg else data.extracellularWaterKg,
+                    intracellularWaterKg = if (rec.intracellularWaterKg > 0.0) rec.intracellularWaterKg else data.intracellularWaterKg,
+                    bodyAgeYears = if (rec.metabolicAge > 0) rec.metabolicAge else data.bodyAgeYears,
                     bmrKcal = if (rec.bmrKcal > 0) rec.bmrKcal else data.bmrKcal,
                     bodyType = normType,
                     bodyTypeVi = normTypeVi,
@@ -394,12 +397,11 @@ fun ScaleScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // 5. Bốn chỉ số nhanh tổng quan (100% Tiếng Việt, tương tác theo phiên đo)
+            // 5. Ba chỉ số nhanh tổng quan (100% Tiếng Việt, tương tác theo phiên đo)
             BiometricsQuickCards(
                 data = displayedData,
-                onWaistHipClick = { selectedMetric = buildWaistHipDetail(displayedData) },
-                onBodyAgeClick = { selectedMetric = buildBodyAgeDetail(displayedData) },
                 onFatFreeClick = { selectedMetric = buildFatFreeDetail(displayedData) },
+                onMetabolicAgeClick = { selectedMetric = buildMetabolicAgeDetail(displayedData) },
                 onHeartRateClick = { selectedMetric = buildHeartRateDetail(displayedData) },
                 modifier = Modifier.fillMaxWidth()
             )
@@ -473,7 +475,7 @@ fun ScaleScreen(
                     val cellGrading = if (displayedData.bodyCellMassKg < 28.0) "Thấp" else if (displayedData.bodyCellMassKg <= 36.0) "Tiêu chuẩn" else "Tốt"
                     SensorMetricCard(
                         title = "Khối lượng tế bào",
-                        value = "${displayedData.bodyCellMassKg}",
+                        value = String.format(Locale.US, "%.2f", displayedData.bodyCellMassKg),
                         unit = "kg",
                         status = cellGrading,
                         icon = Icons.Rounded.Grain,
@@ -499,10 +501,10 @@ fun ScaleScreen(
             Spacer(modifier = Modifier.height(24.dp))
 
             // =========================================================================
-            // --- NHÓM 2: LƯỢNG NƯỚC & MỠ CƠ THỂ ---
+            // --- NHÓM 2: LƯỢNG NƯỚC & KHOÁNG CHẤT ---
             // =========================================================================
             Text(
-                text = "Lượng nước & Mỡ cơ thể",
+                text = "Lượng nước & Khoáng chất",
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 color = textPrimary,
@@ -514,18 +516,6 @@ fun ScaleScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    val fatGrading = if (displayedData.bodyFatPercentage < 11.0) "Thấp" else if (displayedData.bodyFatPercentage <= 21.0) "Tiêu chuẩn" else "Cao"
-                    SensorMetricCard(
-                        title = "Tỷ lệ mỡ cơ thể",
-                        value = "${displayedData.bodyFatPercentage}",
-                        unit = "%",
-                        status = fatGrading,
-                        icon = Icons.Rounded.PieChart,
-                        iconColor = EnergyAmber,
-                        onClick = { selectedMetric = buildBodyFatDetail(displayedData) },
-                        modifier = Modifier.weight(1f)
-                    )
-
                     val waterGrading = if (displayedData.bodyWaterPercentage < 55.0) "Thấp" else if (displayedData.bodyWaterPercentage <= 65.0) "Tiêu chuẩn" else "Tốt"
                     SensorMetricCard(
                         title = "Nước toàn cơ thể",
@@ -535,52 +525,6 @@ fun ScaleScreen(
                         icon = Icons.Rounded.WaterDrop,
                         iconColor = CyanNeon,
                         onClick = { selectedMetric = buildWaterDetail(displayedData) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    val ecwGrading = if (displayedData.extracellularWaterKg < 12.0) "Thấp" else if (displayedData.extracellularWaterKg <= 16.0) "Tiêu chuẩn" else "Cao"
-                    SensorMetricCard(
-                        title = "Nước ngoài tế bào",
-                        value = "${displayedData.extracellularWaterKg}",
-                        unit = "L",
-                        status = ecwGrading,
-                        icon = Icons.Rounded.Opacity,
-                        iconColor = CyanAccent,
-                        onClick = { selectedMetric = buildEcwDetail(displayedData) },
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    val icwGrading = if (displayedData.intracellularWaterKg < 18.0) "Thấp" else if (displayedData.intracellularWaterKg <= 25.0) "Tiêu chuẩn" else "Tốt"
-                    SensorMetricCard(
-                        title = "Nước trong tế bào",
-                        value = "${displayedData.intracellularWaterKg}",
-                        unit = "L",
-                        status = icwGrading,
-                        icon = Icons.Rounded.WaterDrop,
-                        iconColor = ElectricBlue,
-                        onClick = { selectedMetric = buildIcwDetail(displayedData) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    val ecwTbwGrading = if (displayedData.ecwTbwRatio <= 0.39) "Tiêu chuẩn" else "Cần chú ý"
-                    SensorMetricCard(
-                        title = "Tỷ lệ ECW / TBW",
-                        value = "${displayedData.ecwTbwRatio}",
-                        unit = "",
-                        status = ecwTbwGrading,
-                        icon = Icons.Rounded.Speed,
-                        iconColor = if (displayedData.ecwTbwRatio <= 0.39) SuccessGreen else EnergyAmber,
-                        onClick = { selectedMetric = buildEcwTbwDetail(displayedData) },
                         modifier = Modifier.weight(1f)
                     )
 
@@ -596,77 +540,90 @@ fun ScaleScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    val ecwGrading = if (displayedData.extracellularWaterKg < 12.0) "Thấp" else if (displayedData.extracellularWaterKg <= 16.0) "Tiêu chuẩn" else "Cao"
+                    SensorMetricCard(
+                        title = "Nước ngoài tế bào",
+                        value = String.format(Locale.US, "%.2f", displayedData.extracellularWaterKg),
+                        unit = "L",
+                        status = ecwGrading,
+                        icon = Icons.Rounded.Opacity,
+                        iconColor = CyanAccent,
+                        onClick = { selectedMetric = buildEcwDetail(displayedData) },
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    val icwGrading = if (displayedData.intracellularWaterKg < 18.0) "Thấp" else if (displayedData.intracellularWaterKg <= 25.0) "Tiêu chuẩn" else "Tốt"
+                    SensorMetricCard(
+                        title = "Nước trong tế bào",
+                        value = String.format(Locale.US, "%.2f", displayedData.intracellularWaterKg),
+                        unit = "L",
+                        status = icwGrading,
+                        icon = Icons.Rounded.WaterDrop,
+                        iconColor = ElectricBlue,
+                        onClick = { selectedMetric = buildIcwDetail(displayedData) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                val ecwTbwVal = if (displayedData.ecwTbwRatio > 1.0) displayedData.ecwTbwRatio else displayedData.ecwTbwRatio * 100.0
+                val ecwTbwGrading = if (ecwTbwVal <= 39.0) "Tiêu chuẩn" else "Cần chú ý"
+                SensorMetricCard(
+                    title = "Tỷ lệ ECW / TBW",
+                    value = String.format(Locale.US, "%.1f", ecwTbwVal),
+                    unit = "%",
+                    status = ecwTbwGrading,
+                    icon = Icons.Rounded.Speed,
+                    iconColor = if (ecwTbwVal <= 39.0) SuccessGreen else EnergyAmber,
+                    onClick = { selectedMetric = buildEcwTbwDetail(displayedData) },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             Spacer(modifier = Modifier.height(24.dp))
 
             // =========================================================================
-            // --- NHÓM 3: SINH TRẮC & CHỈ SỐ CHUYỂN HÓA ---
+            // --- NHÓM 3: CHUYỂN HÓA & NỘI TẠNG ---
             // =========================================================================
             Text(
-                text = "Sinh trắc & Chỉ số chuyển hóa",
+                text = "Chuyển hóa & Nội tạng",
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 color = textPrimary,
                 modifier = Modifier.padding(start = 2.dp, bottom = 12.dp)
             )
 
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    val bmrGrading = if (displayedData.bmrKcal < 1200) "Thấp" else if (displayedData.bmrKcal <= 1600) "Tiêu chuẩn" else "Tốt"
-                    SensorMetricCard(
-                        title = "Trao đổi chất (BMR)",
-                        value = "${displayedData.bmrKcal}",
-                        unit = "kcal",
-                        status = bmrGrading,
-                        icon = Icons.Rounded.LocalFireDepartment,
-                        iconColor = Color(0xFFFF5252),
-                        onClick = { selectedMetric = buildBmrDetail(displayedData) },
-                        modifier = Modifier.weight(1f)
-                    )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                val bmrGrading = if (displayedData.bmrKcal < 1200) "Thấp" else if (displayedData.bmrKcal <= 1600) "Tiêu chuẩn" else "Tốt"
+                SensorMetricCard(
+                    title = "Trao đổi chất (BMR)",
+                    value = "${displayedData.bmrKcal}",
+                    unit = "kcal",
+                    status = bmrGrading,
+                    icon = Icons.Rounded.LocalFireDepartment,
+                    iconColor = Color(0xFFFF5252),
+                    onClick = { selectedMetric = buildBmrDetail(displayedData) },
+                    modifier = Modifier.weight(1f)
+                )
 
-                    SensorMetricCard(
-                        title = "Tuổi trao đổi chất",
-                        value = "${displayedData.metabolicAge}",
-                        unit = "tuổi",
-                        status = "Tốt",
-                        icon = Icons.Rounded.Timelapse,
-                        iconColor = CyanAccent,
-                        onClick = { selectedMetric = buildMetabolicAgeDetail(displayedData) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    val visceralGrading = if (displayedData.visceralFatRating <= 4) "Tốt" else if (displayedData.visceralFatRating <= 9) "Tiêu chuẩn" else "Cảnh báo"
-                    SensorMetricCard(
-                        title = "Mỡ nội tạng",
-                        value = "${displayedData.visceralFatRating}",
-                        unit = "cấp",
-                        status = visceralGrading,
-                        icon = Icons.Rounded.Shield,
-                        iconColor = if (displayedData.visceralFatRating <= 9) SuccessGreen else EnergyAmber,
-                        onClick = { selectedMetric = buildVisceralFatDetail(displayedData) },
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    SensorMetricCard(
-                        title = "Trở kháng cơ thể",
-                        value = String.format(Locale.US, "%.0f", displayedData.impedance),
-                        unit = "Ω",
-                        status = "Ổn định",
-                        icon = Icons.Rounded.Bolt,
-                        iconColor = CyanNeon,
-                        onClick = { selectedMetric = buildImpedanceDetail(displayedData) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                val visceralGrading = if (displayedData.visceralFatRating <= 4) "Tốt" else if (displayedData.visceralFatRating <= 9) "Tiêu chuẩn" else "Cảnh báo"
+                SensorMetricCard(
+                    title = "Mỡ nội tạng",
+                    value = "${displayedData.visceralFatRating}",
+                    unit = "cấp",
+                    status = visceralGrading,
+                    icon = Icons.Rounded.Shield,
+                    iconColor = if (displayedData.visceralFatRating <= 9) SuccessGreen else EnergyAmber,
+                    onClick = { selectedMetric = buildVisceralFatDetail(displayedData) },
+                    modifier = Modifier.weight(1f)
+                )
             }
 
             Spacer(modifier = Modifier.height(20.dp))
@@ -797,27 +754,29 @@ private fun MetricDetailContent(
 
         Spacer(modifier = Modifier.height(20.dp))
 
-        // 2. Thước đo phân vùng màu sắc (Range Gauge Bar) với con trỏ tam giác ngược ∇
-        MetricRangeGauge(
-            currentValue = detail.currentValue,
-            minDisplay = detail.minDisplay,
-            maxDisplay = detail.maxDisplay,
-            thresholdValues = detail.thresholdValues,
-            thresholdLabels = detail.thresholdLabels,
-            segments = detail.segments
-        )
+        // 2. Thước đo phân vùng màu sắc (Range Gauge Bar) với con trỏ tam giác ngược ∇ (Chỉ hiển thị khi có segments)
+        if (detail.segments.isNotEmpty()) {
+            MetricRangeGauge(
+                currentValue = detail.currentValue,
+                minDisplay = detail.minDisplay,
+                maxDisplay = detail.maxDisplay,
+                thresholdValues = detail.thresholdValues,
+                thresholdLabels = detail.thresholdLabels,
+                segments = detail.segments
+            )
 
-        Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
-        // Đường kẻ phân cách
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(dividerColor)
-        )
+            // Đường kẻ phân cách
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(dividerColor)
+            )
 
-        Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(18.dp))
+        }
 
         // 3. Mục Phân tích & Lời khuyên
         Text(
@@ -1182,14 +1141,13 @@ private fun BodyScoreCard(
 }
 
 /**
- * 4 Thẻ chỉ số nhanh: Tỷ lệ eo-hông, Tuổi cơ thể, Khối lượng không mỡ, Nhịp tim (100% Tiếng Việt)
+ * 3 Thẻ chỉ số nhanh: Khối lượng nạc, Tuổi trao đổi chất, Nhịp tim (100% Tiếng Việt)
  */
 @Composable
 private fun BiometricsQuickCards(
     data: MijiaScaleData,
-    onWaistHipClick: () -> Unit = {},
-    onBodyAgeClick: () -> Unit = {},
     onFatFreeClick: () -> Unit = {},
+    onMetabolicAgeClick: () -> Unit = {},
     onHeartRateClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -1198,170 +1156,133 @@ private fun BiometricsQuickCards(
     val textPrimary = MaterialTheme.colorScheme.onBackground
     val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
 
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        // Thẻ 1: Khối lượng nạc
+        Card(
+            modifier = Modifier
+                .weight(1f)
+                .clickable { onFatFreeClick() },
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = cardBg),
+            border = androidx.compose.foundation.BorderStroke(1.dp, cardBorder)
         ) {
-            Card(
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable { onWaistHipClick() },
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = cardBg),
-                border = androidx.compose.foundation.BorderStroke(1.dp, cardBorder)
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp)) {
+                Row(verticalAlignment = Alignment.Bottom) {
                     Text(
-                        text = if (data.waistToHipRatio % 1.0 == 0.0) "${data.waistToHipRatio.toInt()}" else "${data.waistToHipRatio}",
-                        fontSize = 20.sp,
+                        text = "${data.fatFreeBodyWeightKg}",
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = textPrimary
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.width(2.dp))
                     Text(
-                        text = "Tỷ lệ eo - hông",
-                        fontSize = 11.5.sp,
+                        text = "kg",
+                        fontSize = 11.sp,
                         color = textSecondary,
-                        lineHeight = 15.sp
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    val isOver = data.waistToHipRatio >= 0.9
-                    Text(
-                        text = if (isOver) "Cao" else "Tiêu chuẩn",
-                        fontSize = 11.5.sp,
-                        color = if (isOver) EnergyAmber else SuccessGreen,
-                        fontWeight = FontWeight.SemiBold
+                        modifier = Modifier.padding(bottom = 2.dp)
                     )
                 }
-            }
-
-            Card(
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable { onBodyAgeClick() },
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = cardBg),
-                border = androidx.compose.foundation.BorderStroke(1.dp, cardBorder)
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            text = "${data.bodyAgeYears}",
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = textPrimary
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "tuổi",
-                            fontSize = 12.sp,
-                            color = textSecondary,
-                            modifier = Modifier.padding(bottom = 2.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Tuổi cơ thể",
-                        fontSize = 11.5.sp,
-                        color = textSecondary
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Sinh trắc",
-                        fontSize = 11.5.sp,
-                        color = CyanAccent,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Khối lượng nạc",
+                    fontSize = 11.sp,
+                    color = textSecondary,
+                    maxLines = 1
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Tiêu chuẩn",
+                    fontSize = 11.sp,
+                    color = ElectricBlue,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        // Thẻ 2: Tuổi trao đổi chất (Đã bỏ chữ "Sinh trắc", thay bằng đánh giá phù hợp)
+        Card(
+            modifier = Modifier
+                .weight(1f)
+                .clickable { onMetabolicAgeClick() },
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = cardBg),
+            border = androidx.compose.foundation.BorderStroke(1.dp, cardBorder)
         ) {
-            Card(
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable { onFatFreeClick() },
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = cardBg),
-                border = androidx.compose.foundation.BorderStroke(1.dp, cardBorder)
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            text = "${data.fatFreeBodyWeightKg}",
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = textPrimary
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text(
-                            text = "kg",
-                            fontSize = 12.sp,
-                            color = textSecondary,
-                            modifier = Modifier.padding(bottom = 2.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
+            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp)) {
+                Row(verticalAlignment = Alignment.Bottom) {
                     Text(
-                        text = "Khối lượng nạc",
-                        fontSize = 11.5.sp,
-                        color = textSecondary
+                        text = "${data.metabolicAge}",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = textPrimary
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.width(2.dp))
                     Text(
-                        text = "Tiêu chuẩn",
-                        fontSize = 11.5.sp,
-                        color = ElectricBlue,
-                        fontWeight = FontWeight.SemiBold
+                        text = "tuổi",
+                        fontSize = 11.sp,
+                        color = textSecondary,
+                        modifier = Modifier.padding(bottom = 2.dp)
                     )
                 }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Tuổi trao đổi chất",
+                    fontSize = 11.sp,
+                    color = textSecondary,
+                    maxLines = 1
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Trẻ trung",
+                    fontSize = 11.sp,
+                    color = SuccessGreen,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
+        }
 
-            Card(
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable { onHeartRateClick() },
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = cardBg),
-                border = androidx.compose.foundation.BorderStroke(1.dp, cardBorder)
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            text = "${data.heartRateBpm}",
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = textPrimary
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text(
-                            text = "bpm",
-                            fontSize = 12.sp,
-                            color = textSecondary,
-                            modifier = Modifier.padding(bottom = 2.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
+        // Thẻ 3: Nhịp tim tĩnh
+        Card(
+            modifier = Modifier
+                .weight(1f)
+                .clickable { onHeartRateClick() },
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = cardBg),
+            border = androidx.compose.foundation.BorderStroke(1.dp, cardBorder)
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp)) {
+                Row(verticalAlignment = Alignment.Bottom) {
                     Text(
-                        text = "Nhịp tim tĩnh",
-                        fontSize = 11.5.sp,
-                        color = textSecondary
+                        text = "${data.heartRateBpm}",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = textPrimary
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.width(2.dp))
                     Text(
-                        text = "Bình thường",
-                        fontSize = 11.5.sp,
-                        color = SuccessGreen,
-                        fontWeight = FontWeight.SemiBold
+                        text = "bpm",
+                        fontSize = 11.sp,
+                        color = textSecondary,
+                        modifier = Modifier.padding(bottom = 2.dp)
                     )
                 }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Nhịp tim tĩnh",
+                    fontSize = 11.sp,
+                    color = textSecondary,
+                    maxLines = 1
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = if (data.heartRateBpm in 60..100) "Bình thường" else "Cần chú ý",
+                    fontSize = 11.sp,
+                    color = if (data.heartRateBpm in 60..100) SuccessGreen else EnergyAmber,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
     }
@@ -2112,7 +2033,7 @@ private fun buildBodyCellDetail(data: MijiaScaleData): HealthMetricDetail {
     val grading = if (data.bodyCellMassKg < 28.0) "Thấp" else if (data.bodyCellMassKg <= 36.0) "Tiêu chuẩn" else "Tốt"
     return HealthMetricDetail(
         title = "Khối lượng tế bào",
-        valueFormatted = String.format(Locale.US, "%.1f", data.bodyCellMassKg),
+        valueFormatted = String.format(Locale.US, "%.2f", data.bodyCellMassKg),
         unit = "kg",
         grading = grading,
         gradingColor = if (grading == "Thấp") EnergyAmber else SuccessGreen,
@@ -2217,7 +2138,7 @@ private fun buildEcwDetail(data: MijiaScaleData): HealthMetricDetail {
     val grading = if (data.extracellularWaterKg < 12.0) "Thấp" else if (data.extracellularWaterKg <= 16.0) "Tiêu chuẩn" else "Cao"
     return HealthMetricDetail(
         title = "Nước ngoài tế bào",
-        valueFormatted = String.format(Locale.US, "%.1f", data.extracellularWaterKg),
+        valueFormatted = String.format(Locale.US, "%.2f", data.extracellularWaterKg),
         unit = "L",
         grading = grading,
         gradingColor = if (grading == "Tiêu chuẩn") SuccessGreen else EnergyAmber,
@@ -2240,7 +2161,7 @@ private fun buildIcwDetail(data: MijiaScaleData): HealthMetricDetail {
     val grading = if (data.intracellularWaterKg < 18.0) "Thấp" else if (data.intracellularWaterKg <= 25.0) "Tiêu chuẩn" else "Tốt"
     return HealthMetricDetail(
         title = "Nước trong tế bào",
-        valueFormatted = String.format(Locale.US, "%.1f", data.intracellularWaterKg),
+        valueFormatted = String.format(Locale.US, "%.2f", data.intracellularWaterKg),
         unit = "L",
         grading = grading,
         gradingColor = SuccessGreen,
@@ -2260,29 +2181,30 @@ private fun buildIcwDetail(data: MijiaScaleData): HealthMetricDetail {
 }
 
 private fun buildEcwTbwDetail(data: MijiaScaleData): HealthMetricDetail {
-    val grading = if (data.ecwTbwRatio <= 0.39) "Tiêu chuẩn" else "Cần chú ý"
+    val ecwTbwVal = if (data.ecwTbwRatio > 1.0) data.ecwTbwRatio else data.ecwTbwRatio * 100.0
+    val grading = if (ecwTbwVal <= 39.0) "Tiêu chuẩn" else "Cần chú ý"
     return HealthMetricDetail(
         title = "Tỷ lệ ECW / TBW",
-        valueFormatted = String.format(Locale.US, "%.2f", data.ecwTbwRatio),
-        unit = "",
+        valueFormatted = String.format(Locale.US, "%.1f", ecwTbwVal),
+        unit = "%",
         grading = grading,
-        gradingColor = if (data.ecwTbwRatio <= 0.39) SuccessGreen else EnergyAmber,
-        currentValue = data.ecwTbwRatio,
-        minDisplay = 0.32,
-        maxDisplay = 0.44,
-        thresholdValues = listOf(0.36, 0.39),
-        thresholdLabels = listOf("0.36", "0.39"),
+        gradingColor = if (ecwTbwVal <= 39.0) SuccessGreen else EnergyAmber,
+        currentValue = ecwTbwVal,
+        minDisplay = 32.0,
+        maxDisplay = 44.0,
+        thresholdValues = listOf(36.0, 39.0),
+        thresholdLabels = listOf("36.0%", "39.0%"),
         segments = listOf(
             MetricRangeSegment("Tốt", Color(0xFF84CC16)),
             MetricRangeSegment("Tiêu chuẩn", Color(0xFF10B981)),
             MetricRangeSegment("Cần chú ý", Color(0xFFF59E0B))
         ),
-        analysisAndSuggestions = if (data.ecwTbwRatio <= 0.39) {
+        analysisAndSuggestions = if (ecwTbwVal <= 39.0) {
             "Tỷ lệ phân bố nước ngoài và trong tế bào ở mức cân bằng sinh học hoàn hảo. Cơ thể bạn lưu thông dịch rất thông suốt."
         } else {
             "Tỷ lệ ECW/TBW hơi cao, có thể là dấu hiệu cơ thể đang giữ nước, ăn nhiều muối hoặc thiếu đạm."
         },
-        definitionAndMeaning = "Tỷ lệ ECW/TBW là tỷ lệ vàng trong y học để đánh giá hiện tượng phù nề và cân bằng dịch. Người bình thường khỏe mạnh dao động từ 0.36 đến 0.39."
+        definitionAndMeaning = "Tỷ lệ ECW/TBW là tỷ lệ vàng trong y học để đánh giá hiện tượng phù nề và cân bằng dịch. Người bình thường khỏe mạnh dao động từ 36.0% đến 39.0%."
     )
 }
 
@@ -2337,20 +2259,16 @@ private fun buildMetabolicAgeDetail(data: MijiaScaleData): HealthMetricDetail {
         title = "Tuổi trao đổi chất",
         valueFormatted = "${data.metabolicAge}",
         unit = "tuổi",
-        grading = "Tốt",
-        gradingColor = Color(0xFF10B981),
+        grading = "Trẻ trung",
+        gradingColor = SuccessGreen,
         currentValue = data.metabolicAge.toDouble(),
-        minDisplay = 15.0,
-        maxDisplay = 45.0,
-        thresholdValues = listOf(20.0, 30.0),
-        thresholdLabels = listOf("20 tuổi", "30 tuổi"),
-        segments = listOf(
-            MetricRangeSegment("Trẻ", Color(0xFF84CC16)),
-            MetricRangeSegment("Tiêu chuẩn", Color(0xFF10B981)),
-            MetricRangeSegment("Cao", Color(0xFFEF4444))
-        ),
-        analysisAndSuggestions = "Tuổi chuyển hóa ${data.metabolicAge} tuổi cho thấy tốc độ chuyển hóa năng lượng của bạn rất trẻ trung và sung sức.",
-        definitionAndMeaning = "Tuổi trao đổi chất được tính bằng cách so sánh tốc độ BMR của bạn với chỉ số trung bình của các nhóm tuổi trong quần thể."
+        minDisplay = 0.0,
+        maxDisplay = 0.0,
+        thresholdValues = emptyList(),
+        thresholdLabels = emptyList(),
+        segments = emptyList(),
+        analysisAndSuggestions = "Tuổi chuyển hóa của bạn là ${data.metabolicAge} tuổi. Tốc độ chuyển hóa năng lượng và thể trạng của bạn rất trẻ trung, dồi dào sinh lực.",
+        definitionAndMeaning = "Tuổi trao đổi chất (Metabolic Age) được tính toán dựa trên mức năng lượng trao đổi chất cơ bản (BMR) so với mức trung bình của từng nhóm tuổi trong quần thể. Chỉ số này phản ánh độ tươi trẻ thực sự của cơ thể từ góc độ sinh hóa."
     )
 }
 
@@ -2375,28 +2293,6 @@ private fun buildVisceralFatDetail(data: MijiaScaleData): HealthMetricDetail {
         ),
         analysisAndSuggestions = "Mỡ nội tạng cấp ${data.visceralFatRating} là mức an toàn tuyệt đối! Các cơ quan tim, gan, thận hoàn toàn không bị lớp mỡ xấu bao bọc chèn ép.",
         definitionAndMeaning = "Mỡ nội tạng là lớp mỡ tích tụ sâu trong khoang bụng bao bọc nội tạng. Mỡ nội tạng dư thừa là thủ phạm gây cao huyết áp và gan nhiễm mỡ."
-    )
-}
-
-private fun buildImpedanceDetail(data: MijiaScaleData): HealthMetricDetail {
-    return HealthMetricDetail(
-        title = "Trở kháng cơ thể",
-        valueFormatted = String.format(Locale.US, "%.0f", data.impedance),
-        unit = "Ω",
-        grading = "Ổn định",
-        gradingColor = CyanNeon,
-        currentValue = data.impedance,
-        minDisplay = 300.0,
-        maxDisplay = 800.0,
-        thresholdValues = listOf(450.0, 650.0),
-        thresholdLabels = listOf("450Ω", "650Ω"),
-        segments = listOf(
-            MetricRangeSegment("Thấp", Color(0xFF0091FF)),
-            MetricRangeSegment("Ổn định", Color(0xFF10B981)),
-            MetricRangeSegment("Cao", Color(0xFF84CC16))
-        ),
-        analysisAndSuggestions = "Trở kháng điện sinh học đo được đạt mức ổn định, các điện cực trên cân thu nhận tín hiệu tiếp xúc hai bàn chân rất chuẩn xác.",
-        definitionAndMeaning = "Phương pháp phân tích trở kháng điện sinh học (BIA) sử dụng dòng điện an toàn đi qua cơ thể để phân tích khối lượng nước, cơ và mỡ."
     )
 }
 
@@ -2428,57 +2324,6 @@ private fun buildBmiDetail(data: MijiaScaleData): HealthMetricDetail {
         ),
         analysisAndSuggestions = advice,
         definitionAndMeaning = "Chỉ số BMI (Body Mass Index) là thước đo quốc tế phổ biến để đánh giá mức độ tương quan giữa cân nặng và chiều cao của người trưởng thành."
-    )
-}
-
-private fun buildWaistHipDetail(data: MijiaScaleData): HealthMetricDetail {
-    val isOver = data.waistToHipRatio >= 0.9
-    val grading = if (isOver) "Cao" else "Tiêu chuẩn"
-    val gradingColor = if (isOver) EnergyAmber else SuccessGreen
-    return HealthMetricDetail(
-        title = "Tỷ lệ eo - hông",
-        valueFormatted = if (data.waistToHipRatio % 1.0 == 0.0) "${data.waistToHipRatio.toInt()}" else "${data.waistToHipRatio}",
-        unit = "",
-        grading = grading,
-        gradingColor = gradingColor,
-        currentValue = data.waistToHipRatio,
-        minDisplay = 0.7,
-        maxDisplay = 1.2,
-        thresholdValues = listOf(0.85, 0.90),
-        thresholdLabels = listOf("0.85", "0.90"),
-        segments = listOf(
-            MetricRangeSegment("Tốt", Color(0xFF84CC16)),
-            MetricRangeSegment("Tiêu chuẩn", Color(0xFF10B981)),
-            MetricRangeSegment("Cao", Color(0xFFEF4444))
-        ),
-        analysisAndSuggestions = if (isOver) {
-            "Tỷ lệ eo - hông hơi cao (cấp 1.0), cho thấy có xu hướng tích mỡ tập trung tại vùng bụng. Bạn nên kết hợp các bài tập cơ bụng và plank."
-        } else {
-            "Tỷ lệ phân bố mỡ giữa vùng eo và hông rất lý tưởng và cân đối."
-        },
-        definitionAndMeaning = "Tỷ lệ eo-hông (Waist-to-Hip Ratio - WHR) là chỉ số quan trọng đo lường mức độ tích tụ mỡ bụng, một yếu tố cảnh báo nguy cơ tim mạch."
-    )
-}
-
-private fun buildBodyAgeDetail(data: MijiaScaleData): HealthMetricDetail {
-    return HealthMetricDetail(
-        title = "Tuổi cơ thể",
-        valueFormatted = "${data.bodyAgeYears}",
-        unit = "tuổi",
-        grading = "Trẻ trung",
-        gradingColor = SuccessGreen,
-        currentValue = data.bodyAgeYears.toDouble(),
-        minDisplay = 15.0,
-        maxDisplay = 45.0,
-        thresholdValues = listOf(20.0, 30.0),
-        thresholdLabels = listOf("20 tuổi", "30 tuổi"),
-        segments = listOf(
-            MetricRangeSegment("Trẻ", Color(0xFF84CC16)),
-            MetricRangeSegment("Tiêu chuẩn", Color(0xFF10B981)),
-            MetricRangeSegment("Cao", Color(0xFFEF4444))
-        ),
-        analysisAndSuggestions = "Tuổi sinh học của bạn là ${data.bodyAgeYears} tuổi. Hệ thống cơ bắp và trao đổi chất của bạn đang hoạt động tương đương người trẻ tràn đầy sinh lực.",
-        definitionAndMeaning = "Tuổi cơ thể là chỉ số tổng hợp dựa trên BMR, tỷ lệ mỡ và khối lượng cơ để ước tính độ tuổi sinh học thực tế của các cơ quan."
     )
 }
 
