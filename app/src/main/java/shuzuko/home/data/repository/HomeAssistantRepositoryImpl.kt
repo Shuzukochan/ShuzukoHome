@@ -76,6 +76,8 @@ class HomeAssistantRepositoryImpl(
     private val _scaleDataFlow = MutableStateFlow<MijiaScaleData?>(null)
     override val scaleDataFlow: StateFlow<MijiaScaleData?> = _scaleDataFlow.asStateFlow()
     private var lastDetectedScaleWeightEntityId: String? = null
+    private var lastDetectedScaleScoreEntityId: String? = null
+    private var lastDetectedScaleFatEntityId: String? = null
 
     // Nồi chiên không dầu Mi Smart Air Fryer
     private val _airFryerDataFlow = MutableStateFlow<AirFryerData?>(preferencesManager.loadCachedAirFryerData())
@@ -258,23 +260,26 @@ class HomeAssistantRepositoryImpl(
                     val rawScaleData = parseScaleFromJson(jsonArray)
                     val weightEid = lastDetectedScaleWeightEntityId
                     val haHistory = if (!weightEid.isNullOrBlank()) {
-                        fetchScaleHistoryFromHa(cleanUrl, cleanToken, weightEid)
+                        fetchScaleHistoryFromHa(cleanUrl, cleanToken, weightEid, lastDetectedScaleScoreEntityId, lastDetectedScaleFatEntityId)
                     } else {
                         emptyList()
                     }
 
-                    val finalScaleData = if (haHistory.isNotEmpty()) {
-                        val lastHa = haHistory.last()
-                        val currentLiveRecord = rawScaleData.trendHistory.lastOrNull()
-                        val mergedHistory = if (currentLiveRecord != null && lastHa.dateLabel != currentLiveRecord.dateLabel) {
-                            haHistory + currentLiveRecord
+                    val finalHistory = haHistory.toMutableList()
+                    val liveRecord = rawScaleData.trendHistory.lastOrNull()
+                    if (liveRecord != null) {
+                        fun norm(d: String) = d.split("/").map { it.toIntOrNull() ?: it }.joinToString("/")
+                        val liveNorm = norm(liveRecord.dateLabel)
+                        val existingIdx = finalHistory.indexOfLast { norm(it.dateLabel) == liveNorm }
+                        if (existingIdx >= 0) {
+                            // Cập nhật mốc mới nhất bằng dữ liệu live chính xác 100% từ Home Assistant (điểm thể chất, cân nặng, v.v.)
+                            finalHistory[existingIdx] = liveRecord
                         } else {
-                            haHistory
+                            finalHistory.add(liveRecord)
                         }
-                        rawScaleData.copy(trendHistory = mergedHistory)
-                    } else {
-                        rawScaleData
                     }
+
+                    val finalScaleData = rawScaleData.copy(trendHistory = if (finalHistory.isNotEmpty()) finalHistory else rawScaleData.trendHistory)
                     _scaleDataFlow.value = finalScaleData
 
                     // 4. Phân tích Nồi chiên không dầu Mi Smart Air Fryer
@@ -1539,6 +1544,7 @@ class HomeAssistantRepositoryImpl(
                 }
                 if (stateNum != null && (entityId.contains("body_fat") || friendlyName.contains("mỡ") || friendlyName.contains("fat")) && !entityId.contains("visceral") && !friendlyName.contains("nội tạng")) {
                     bodyFat = stateNum
+                    lastDetectedScaleFatEntityId = entity.optString("entity_id", "")
                 }
                 if (stateNum != null && (entityId.contains("bmi") || friendlyName.contains("bmi"))) {
                     bmiFromHa = stateNum
@@ -1611,6 +1617,7 @@ class HomeAssistantRepositoryImpl(
                 // Body Score
                 if (stateNum != null && (entityId.contains("body_score") || entityId.contains("score") || friendlyName.contains("body score") || friendlyName.contains("điểm thể chất"))) {
                     bodyScore = stateNum.toInt()
+                    lastDetectedScaleScoreEntityId = entity.optString("entity_id", "")
                 }
 
                 // Body Type
@@ -2560,6 +2567,8 @@ class HomeAssistantRepositoryImpl(
         cleanUrl: String,
         cleanToken: String,
         weightEntityId: String,
+        scoreEntityId: String? = null,
+        fatEntityId: String? = null,
         days: Int = 90
     ): List<shuzuko.home.domain.model.ScaleWeightRecord> = withContext(Dispatchers.IO) {
         try {
@@ -2576,7 +2585,8 @@ class HomeAssistantRepositoryImpl(
             val isoEnd = isoFormatter.format(calEnd.time)
             val encodedEnd = URLEncoder.encode(isoEnd, "UTF-8")
 
-            val historyUrl = "$cleanUrl/api/history/period/$isoStart?filter_entity_id=$weightEntityId&end_time=$encodedEnd"
+            val targetEids = listOfNotNull(weightEntityId, scoreEntityId, fatEntityId).distinct().joinToString(",")
+            val historyUrl = "$cleanUrl/api/history/period/$isoStart?filter_entity_id=$targetEids&end_time=$encodedEnd"
             val request = Request.Builder()
                 .url(historyUrl)
                 .header("Authorization", "Bearer $cleanToken")
@@ -2584,87 +2594,105 @@ class HomeAssistantRepositoryImpl(
                 .get()
                 .build()
 
-            val records = mutableListOf<shuzuko.home.domain.model.ScaleWeightRecord>()
+            val isoParser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
+            val labelFormat = SimpleDateFormat("d/M", Locale.getDefault())
+            val fullTimeFormat = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
+
+            val scoresByDay = mutableMapOf<String, Int>()
+            val fatsByDay = mutableMapOf<String, Double>()
+            val weightsList = mutableListOf<Triple<Date, Double, JSONObject>>()
+
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@withContext emptyList()
                 val body = response.body?.string().orEmpty()
                 val outerArray = JSONArray(body)
-                val isoParser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
-                    timeZone = TimeZone.getTimeZone("UTC")
-                }
-                val labelFormat = SimpleDateFormat("dd/MM", Locale.getDefault())
-                val fullTimeFormat = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
 
                 for (a in 0 until outerArray.length()) {
                     val arr = outerArray.optJSONArray(a) ?: continue
                     for (i in 0 until arr.length()) {
                         val stateObj = arr.optJSONObject(i) ?: continue
+                        val eid = stateObj.optString("entity_id", "").lowercase()
                         val stateStr = stateObj.optString("state", "")
-                        val weight = stateStr.toDoubleOrNull() ?: continue
-                        if (weight < 20.0 || weight > 250.0) continue
+                        val stateNum = stateStr.toDoubleOrNull() ?: continue
 
                         val rawDateStr = stateObj.optString("last_changed").takeIf { it.isNotBlank() }
                             ?: stateObj.optString("last_updated").takeIf { it.isNotBlank() }
                             ?: continue
-
                         val date = try {
                             val cleanDate = if (rawDateStr.length >= 19) rawDateStr.substring(0, 19) else rawDateStr
                             isoParser.parse(cleanDate)
                         } catch (_: Exception) { null } ?: continue
 
-                        val dateLabel = labelFormat.format(date)
-                        val fullTime = fullTimeFormat.format(date)
-                        val roundedWeight = Math.round(weight * 10.0) / 10.0
+                        val dayKey = labelFormat.format(date)
 
-                        val attrs = stateObj.optJSONObject("attributes") ?: JSONObject()
-                        val heightM = 1.69
-                        val bmi = attrs.optDouble("bmi", Math.round((roundedWeight / (heightM * heightM)) * 10.0) / 10.0)
-                        val bodyFat = attrs.optDouble("body_fat", 7.1)
-                        val muscle = attrs.optDouble("muscle_mass", Math.round(roundedWeight * 0.88 * 10.0) / 10.0)
-                        val skeletalMuscle = attrs.optDouble("skeletal_muscle_mass", Math.round(roundedWeight * 0.49 * 10.0) / 10.0)
-                        val bodyCell = attrs.optDouble("body_cell_mass", Math.round(roundedWeight * 0.62 * 10.0) / 10.0)
-                        val water = attrs.optDouble("water", 67.9)
-                        val visceral = attrs.optInt("visceral_fat", 1)
-                        val metabolicAge = attrs.optInt("metabolic_age", 19)
-                        val bone = attrs.optDouble("bone_mass", 2.6)
-                        val protein = attrs.optDouble("protein", 19.8)
-                        val heartRate = attrs.optInt("heart_rate", 78)
-                        val bmr = attrs.optInt("bmr", 1422)
-                        val ecwTbw = attrs.optDouble("ecw_tbw_ratio", 0.39)
-                        val score = attrs.optInt("body_score", if (bmi in 18.5..24.0) 85 else 82)
-                        val fatFree = Math.round((roundedWeight * (1.0 - (bodyFat / 100.0))) * 10.0) / 10.0
-                        val (_, typeVi) = shuzuko.home.domain.model.normalizeBodyType(
-                            attrs.optString("body_type", "Lean"),
-                            bmi,
-                            bodyFat
-                        )
-
-                        records.add(
-                            shuzuko.home.domain.model.ScaleWeightRecord(
-                                dateLabel = dateLabel,
-                                weightKg = roundedWeight,
-                                timestamp = date.time,
-                                fullTime = fullTime,
-                                bmi = bmi,
-                                bodyFatPercentage = bodyFat,
-                                muscleMassKg = muscle,
-                                bodyScore = score,
-                                bodyWaterPercentage = water,
-                                visceralFatRating = visceral,
-                                metabolicAge = metabolicAge,
-                                skeletalMuscleMassKg = skeletalMuscle,
-                                bodyCellMassKg = bodyCell,
-                                boneMineralMassKg = bone,
-                                proteinPercentage = protein,
-                                fatFreeBodyWeightKg = fatFree,
-                                heartRateBpm = heartRate,
-                                ecwTbwRatio = ecwTbw,
-                                bmrKcal = bmr,
-                                bodyTypeVi = typeVi
-                            )
-                        )
+                        if (eid == scoreEntityId?.lowercase() || eid.contains("body_score") || eid.contains("score")) {
+                            scoresByDay[dayKey] = stateNum.toInt()
+                        } else if (eid == fatEntityId?.lowercase() || (eid.contains("fat") && !eid.contains("visceral"))) {
+                            fatsByDay[dayKey] = stateNum
+                        } else if (eid == weightEntityId.lowercase() || eid.contains("weight")) {
+                            if (stateNum in 20.0..250.0) {
+                                val attrs = stateObj.optJSONObject("attributes") ?: JSONObject()
+                                weightsList.add(Triple(date, stateNum, attrs))
+                            }
+                        }
                     }
                 }
+            }
+
+            val records = mutableListOf<shuzuko.home.domain.model.ScaleWeightRecord>()
+            for ((date, weight, attrs) in weightsList) {
+                val dateLabel = labelFormat.format(date)
+                val fullTime = fullTimeFormat.format(date)
+                val roundedWeight = Math.round(weight * 10.0) / 10.0
+
+                val heightM = 1.69
+                val bmi = attrs.optDouble("bmi", Math.round((roundedWeight / (heightM * heightM)) * 10.0) / 10.0)
+                val bodyFat = fatsByDay[dateLabel] ?: attrs.optDouble("body_fat", 7.1)
+                val muscle = attrs.optDouble("muscle_mass", Math.round(roundedWeight * 0.88 * 10.0) / 10.0)
+                val skeletalMuscle = attrs.optDouble("skeletal_muscle_mass", Math.round(roundedWeight * 0.49 * 10.0) / 10.0)
+                val bodyCell = attrs.optDouble("body_cell_mass", Math.round(roundedWeight * 0.62 * 10.0) / 10.0)
+                val water = attrs.optDouble("water", 67.9)
+                val visceral = attrs.optInt("visceral_fat", 1)
+                val metabolicAge = attrs.optInt("metabolic_age", 19)
+                val bone = attrs.optDouble("bone_mass", 2.6)
+                val protein = attrs.optDouble("protein", 19.8)
+                val heartRate = attrs.optInt("heart_rate", 78)
+                val bmr = attrs.optInt("bmr", 1422)
+                val ecwTbw = attrs.optDouble("ecw_tbw_ratio", 0.39)
+                val score = scoresByDay[dateLabel] ?: attrs.optInt("body_score", if (bmi in 18.5..24.0) 85 else 82)
+                val fatFree = Math.round((roundedWeight * (1.0 - (bodyFat / 100.0))) * 10.0) / 10.0
+                val (_, typeVi) = shuzuko.home.domain.model.normalizeBodyType(
+                    attrs.optString("body_type", "Lean"),
+                    bmi,
+                    bodyFat
+                )
+
+                records.add(
+                    shuzuko.home.domain.model.ScaleWeightRecord(
+                        dateLabel = dateLabel,
+                        weightKg = roundedWeight,
+                        timestamp = date.time,
+                        fullTime = fullTime,
+                        bmi = bmi,
+                        bodyFatPercentage = bodyFat,
+                        muscleMassKg = muscle,
+                        bodyScore = score,
+                        bodyWaterPercentage = water,
+                        visceralFatRating = visceral,
+                        metabolicAge = metabolicAge,
+                        skeletalMuscleMassKg = skeletalMuscle,
+                        bodyCellMassKg = bodyCell,
+                        boneMineralMassKg = bone,
+                        proteinPercentage = protein,
+                        fatFreeBodyWeightKg = fatFree,
+                        heartRateBpm = heartRate,
+                        ecwTbwRatio = ecwTbw,
+                        bmrKcal = bmr,
+                        bodyTypeVi = typeVi
+                    )
+                )
             }
 
             records.sortedBy { it.timestamp }

@@ -139,42 +139,47 @@ fun ScaleScreen(
     val displayedData = remember(data, selectedRecordIndex) {
         val selIdx = selectedRecordIndex
         if (selIdx != null && selIdx in data.trendHistory.indices) {
-            val rec = data.trendHistory[selIdx]
-            val calcBmi = if (rec.bmi > 0.0) rec.bmi else Math.round((rec.weightKg / (1.69 * 1.69)) * 10.0) / 10.0
-            val stdWeight = if (data.standardWeightKg > 0.0) data.standardWeightKg else 62.3
-            val weightDiff = Math.round((stdWeight - rec.weightKg) * 10.0) / 10.0
-            val status = if (calcBmi < 18.5) "Thiếu cân" else if (calcBmi < 24.0) "Bình thường" else "Thừa cân"
-            val statusEn = if (calcBmi < 18.5) "Under" else if (calcBmi < 24.0) "Standard" else "Overweight"
-            val (normType, normTypeVi) = shuzuko.home.domain.model.normalizeBodyType(
-                if (rec.bodyTypeVi.isNotBlank()) rec.bodyTypeVi else data.bodyType,
-                calcBmi,
-                if (rec.bodyFatPercentage > 0.0) rec.bodyFatPercentage else data.bodyFatPercentage
-            )
+            if (selIdx == data.trendHistory.lastIndex) {
+                // Điểm mới nhất luôn phản ánh 100% dữ liệu cảm biến live từ Home Assistant
+                data
+            } else {
+                val rec = data.trendHistory[selIdx]
+                val calcBmi = if (rec.bmi > 0.0) rec.bmi else Math.round((rec.weightKg / (1.69 * 1.69)) * 10.0) / 10.0
+                val stdWeight = if (data.standardWeightKg > 0.0) data.standardWeightKg else 62.3
+                val weightDiff = Math.round((stdWeight - rec.weightKg) * 10.0) / 10.0
+                val status = if (calcBmi < 18.5) "Thiếu cân" else if (calcBmi < 24.0) "Bình thường" else "Thừa cân"
+                val statusEn = if (calcBmi < 18.5) "Under" else if (calcBmi < 24.0) "Standard" else "Overweight"
+                val (normType, normTypeVi) = shuzuko.home.domain.model.normalizeBodyType(
+                    if (rec.bodyTypeVi.isNotBlank()) rec.bodyTypeVi else data.bodyType,
+                    calcBmi,
+                    if (rec.bodyFatPercentage > 0.0) rec.bodyFatPercentage else data.bodyFatPercentage
+                )
 
-            data.copy(
-                weightKg = rec.weightKg,
-                lastMeasuredTime = if (rec.fullTime.isNotBlank()) rec.fullTime else "${rec.dateLabel}/2026 08:00",
-                weightStatus = status,
-                weightStatusEn = statusEn,
-                bmi = calcBmi,
-                bodyFatPercentage = if (rec.bodyFatPercentage > 0.0) rec.bodyFatPercentage else data.bodyFatPercentage,
-                muscleMassKg = if (rec.muscleMassKg > 0.0) rec.muscleMassKg else data.muscleMassKg,
-                bodyScore = if (rec.bodyScore > 0) rec.bodyScore else data.bodyScore,
-                bodyWaterPercentage = if (rec.bodyWaterPercentage > 0.0) rec.bodyWaterPercentage else data.bodyWaterPercentage,
-                visceralFatRating = if (rec.visceralFatRating > 0) rec.visceralFatRating else data.visceralFatRating,
-                metabolicAge = if (rec.metabolicAge > 0) rec.metabolicAge else data.metabolicAge,
-                skeletalMuscleMassKg = if (rec.skeletalMuscleMassKg > 0.0) rec.skeletalMuscleMassKg else data.skeletalMuscleMassKg,
-                bodyCellMassKg = if (rec.bodyCellMassKg > 0.0) rec.bodyCellMassKg else data.bodyCellMassKg,
-                boneMineralMassKg = if (rec.boneMineralMassKg > 0.0) rec.boneMineralMassKg else data.boneMineralMassKg,
-                proteinPercentage = if (rec.proteinPercentage > 0.0) rec.proteinPercentage else data.proteinPercentage,
-                fatFreeBodyWeightKg = if (rec.fatFreeBodyWeightKg > 0.0) rec.fatFreeBodyWeightKg else data.fatFreeBodyWeightKg,
-                heartRateBpm = if (rec.heartRateBpm > 0) rec.heartRateBpm else data.heartRateBpm,
-                ecwTbwRatio = if (rec.ecwTbwRatio > 0.0) rec.ecwTbwRatio else data.ecwTbwRatio,
-                bmrKcal = if (rec.bmrKcal > 0) rec.bmrKcal else data.bmrKcal,
-                bodyType = normType,
-                bodyTypeVi = normTypeVi,
-                weightControlKg = weightDiff
-            )
+                data.copy(
+                    weightKg = rec.weightKg,
+                    lastMeasuredTime = if (rec.fullTime.isNotBlank()) rec.fullTime else "${rec.dateLabel}/2026 08:00",
+                    weightStatus = status,
+                    weightStatusEn = statusEn,
+                    bmi = calcBmi,
+                    bodyFatPercentage = if (rec.bodyFatPercentage > 0.0) rec.bodyFatPercentage else data.bodyFatPercentage,
+                    muscleMassKg = if (rec.muscleMassKg > 0.0) rec.muscleMassKg else data.muscleMassKg,
+                    bodyScore = if (rec.bodyScore > 0) rec.bodyScore else data.bodyScore,
+                    bodyWaterPercentage = if (rec.bodyWaterPercentage > 0.0) rec.bodyWaterPercentage else data.bodyWaterPercentage,
+                    visceralFatRating = if (rec.visceralFatRating > 0) rec.visceralFatRating else data.visceralFatRating,
+                    metabolicAge = if (rec.metabolicAge > 0) rec.metabolicAge else data.metabolicAge,
+                    skeletalMuscleMassKg = if (rec.skeletalMuscleMassKg > 0.0) rec.skeletalMuscleMassKg else data.skeletalMuscleMassKg,
+                    bodyCellMassKg = if (rec.bodyCellMassKg > 0.0) rec.bodyCellMassKg else data.bodyCellMassKg,
+                    boneMineralMassKg = if (rec.boneMineralMassKg > 0.0) rec.boneMineralMassKg else data.boneMineralMassKg,
+                    proteinPercentage = if (rec.proteinPercentage > 0.0) rec.proteinPercentage else data.proteinPercentage,
+                    fatFreeBodyWeightKg = if (rec.fatFreeBodyWeightKg > 0.0) rec.fatFreeBodyWeightKg else data.fatFreeBodyWeightKg,
+                    heartRateBpm = if (rec.heartRateBpm > 0) rec.heartRateBpm else data.heartRateBpm,
+                    ecwTbwRatio = if (rec.ecwTbwRatio > 0.0) rec.ecwTbwRatio else data.ecwTbwRatio,
+                    bmrKcal = if (rec.bmrKcal > 0) rec.bmrKcal else data.bmrKcal,
+                    bodyType = normType,
+                    bodyTypeVi = normTypeVi,
+                    weightControlKg = weightDiff
+                )
+            }
         } else {
             data
         }
@@ -246,61 +251,6 @@ fun ScaleScreen(
             }
 
             Spacer(modifier = Modifier.height(18.dp))
-
-            // Banner thông báo nếu người dùng đang xem lại một lần cân trong quá khứ
-            if (selectedRecordIndex != null && selectedRecordIndex != data.trendHistory.lastIndex) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color(0xFFFF6E00).copy(alpha = 0.12f),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFF6E00).copy(alpha = 0.45f)),
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                            Icon(
-                                imageVector = Icons.Rounded.Timelapse,
-                                contentDescription = null,
-                                tint = Color(0xFFFF6E00),
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column {
-                                Text(
-                                    text = "Đang xem lần đo: ${displayedData.formattedMeasuredTime}",
-                                    fontSize = 12.5.sp,
-                                    color = textPrimary,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = "Cân nặng: ${displayedData.weightKg} kg • Thể trạng: ${displayedData.bodyTypeVi}",
-                                    fontSize = 11.5.sp,
-                                    color = textSecondary
-                                )
-                            }
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color(0xFFFF6E00).copy(alpha = 0.2f),
-                            modifier = Modifier.clickable { selectedRecordIndex = null }
-                        ) {
-                            Text(
-                                text = "Xem mới nhất",
-                                fontSize = 11.5.sp,
-                                color = Color(0xFFFF6E00),
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                            )
-                        }
-                    }
-                }
-            }
 
             // 2. Hero Weight Display (Cân nặng chính - Không hiển thị BMI ở đây vì đã có trong Điểm thể chất)
             Column(
