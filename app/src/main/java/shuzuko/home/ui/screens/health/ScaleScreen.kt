@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Accessibility
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FitnessCenter
@@ -48,14 +49,18 @@ import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -126,7 +131,41 @@ fun ScaleScreen(
     val scaleData by haRepo.scaleDataFlow.collectAsState()
     var isSyncing by remember { mutableStateOf(false) }
 
-    val data = scaleData ?: MijiaScaleData()
+    LaunchedEffect(Unit) {
+        if (scaleData == null) {
+            haRepo.syncAll()
+        }
+    }
+
+    if (scaleData == null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF0F1117)),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                CircularProgressIndicator(
+                    color = Color(0xFFFF6E00),
+                    modifier = Modifier.size(42.dp),
+                    strokeWidth = 3.dp
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = "Đang đồng bộ dữ liệu cân từ Home Assistant...",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+        return
+    }
+
+    val data = scaleData!!
     val scrollState = rememberScrollState()
 
     // State khi người dùng bấm vào một chỉ số bất kỳ để xem Bottom Sheet chi tiết
@@ -134,6 +173,15 @@ fun ScaleScreen(
 
     // State khi người dùng bấm chọn một điểm mốc trong lịch sử cân nặng để xem lại dữ liệu cũ
     var selectedRecordIndex by remember { mutableStateOf<Int?>(null) }
+
+    // State hiển thị BottomSheet xem toàn bộ lịch sử cân nặng từ Home Assistant
+    var showAllHistorySheet by remember { mutableStateOf(false) }
+
+    // State hiển thị BottomSheet giải thích Thể trạng cơ thể
+    var showBodyTypeInfoSheet by remember { mutableStateOf(false) }
+
+    // State hiển thị BottomSheet giải thích Gợi ý kiểm soát cân nặng
+    var showWeightSuggestionsInfoSheet by remember { mutableStateOf(false) }
 
     // Dữ liệu được tính toán hiển thị: Khi chọn 1 điểm lịch sử, toàn bộ màn hình sẽ phản ánh phiên đo đó!
     val displayedData = remember(data, selectedRecordIndex) {
@@ -185,6 +233,20 @@ fun ScaleScreen(
             }
         } else {
             data
+        }
+    }
+
+    val chartRecords = remember(data.trendHistory) {
+        data.trendHistory.takeLast(5)
+    }
+
+    val selectedChartIndex = remember(chartRecords, selectedRecordIndex, data.trendHistory) {
+        if (selectedRecordIndex == null) null
+        else {
+            val selRec = data.trendHistory.getOrNull(selectedRecordIndex!!)
+            if (selRec != null) {
+                chartRecords.indexOfFirst { it.dateLabel == selRec.dateLabel && it.timestamp == selRec.timestamp }.takeIf { it >= 0 }
+            } else null
         }
     }
 
@@ -302,7 +364,7 @@ fun ScaleScreen(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // 3. Biểu đồ diễn biến cân nặng gần nhất (Có thể chạm vào các điểm hoặc nhãn ngày để xem lại)
+            // 3. Biểu đồ diễn biến cân nặng gần nhất (Hiển thị 5 lần đo gần nhất, bấm Xem tất cả để chọn lần cũ hơn)
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
@@ -313,69 +375,124 @@ fun ScaleScreen(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { showAllHistorySheet = true },
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Lịch sử cân nặng",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = textPrimary
-                        )
-                        Text(
-                            text = "Chạm điểm để xem lại",
-                            fontSize = 12.sp,
-                            color = textSecondary
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "Lịch sử cân nặng",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = textPrimary
+                            )
+                            if (data.trendHistory.isNotEmpty()) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0xFFFF6E00).copy(alpha = 0.15f),
+                                    border = androidx.compose.foundation.BorderStroke(0.8.dp, Color(0xFFFF6E00).copy(alpha = 0.35f))
+                                ) {
+                                    Text(
+                                        text = "${data.trendHistory.size} lần",
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFFFF6E00),
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { showAllHistorySheet = true }
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "Xem tất cả",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFFF6E00)
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = Color(0xFFFF6E00),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    WeightTrendChart(
-                        records = data.trendHistory,
-                        selectedIndex = selectedRecordIndex,
-                        onSelectRecord = { idx ->
-                            selectedRecordIndex = if (selectedRecordIndex == idx) null else idx
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(130.dp)
-                    )
+                    if (chartRecords.isNotEmpty()) {
+                        WeightTrendChart(
+                            records = chartRecords,
+                            selectedIndex = selectedChartIndex,
+                            onSelectRecord = { chartIdx ->
+                                val rec = chartRecords.getOrNull(chartIdx)
+                                val globalIdx = if (rec != null) data.trendHistory.indexOf(rec) else -1
+                                selectedRecordIndex = if (selectedRecordIndex == globalIdx) null else globalIdx.takeIf { it >= 0 }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(130.dp)
+                        )
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        data.trendHistory.forEachIndexed { idx, rec ->
-                            val isSelected = (selectedRecordIndex == null && idx == data.trendHistory.lastIndex) || selectedRecordIndex == idx
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable {
-                                        selectedRecordIndex = if (selectedRecordIndex == idx) null else idx
-                                    }
-                                    .padding(horizontal = 4.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = rec.dateLabel,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Normal,
-                                    color = if (isSelected) Color(0xFFFF6E00) else textSecondary
-                                )
-                                if (isSelected) {
-                                    Box(
-                                        modifier = Modifier
-                                            .padding(top = 2.dp)
-                                            .size(5.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(0xFFFF6E00))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            chartRecords.forEachIndexed { _, rec ->
+                                val globalIdx = data.trendHistory.indexOf(rec)
+                                val isSelected = (selectedRecordIndex == null && globalIdx == data.trendHistory.lastIndex) || selectedRecordIndex == globalIdx
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable {
+                                            selectedRecordIndex = if (selectedRecordIndex == globalIdx) null else globalIdx
+                                        }
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = rec.dateLabel,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Normal,
+                                        color = if (isSelected) Color(0xFFFF6E00) else textSecondary
                                     )
+                                    if (isSelected) {
+                                        Box(
+                                            modifier = Modifier
+                                                .padding(top = 2.dp)
+                                                .size(5.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFFFF6E00))
+                                        )
+                                    }
                                 }
                             }
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(80.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Chưa có dữ liệu lịch sử cân nặng từ Home Assistant",
+                                fontSize = 12.sp,
+                                color = textSecondary
+                            )
                         }
                     }
                 }
@@ -414,6 +531,7 @@ fun ScaleScreen(
                 currentTypeVi = displayedData.bodyTypeVi,
                 bmi = displayedData.bmi,
                 fatPct = displayedData.bodyFatPercentage,
+                onInfoClick = { showBodyTypeInfoSheet = true },
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -422,6 +540,7 @@ fun ScaleScreen(
             // 7. Thẻ Gợi Ý Kiểm Soát Cân Nặng (100% Tiếng Việt)
             WeightSuggestionsCard(
                 data = displayedData,
+                onInfoClick = { showWeightSuggestionsInfoSheet = true },
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -639,6 +758,30 @@ fun ScaleScreen(
 
             // Khoảng trống dưới cùng tránh bị che bởi Floating Navigation Dock
             Spacer(modifier = Modifier.height(96.dp))
+        }
+
+        if (showAllHistorySheet) {
+            WeightHistoryBottomSheet(
+                records = data.trendHistory,
+                selectedRecordIndex = selectedRecordIndex,
+                onSelectRecord = { idx ->
+                    selectedRecordIndex = idx
+                    showAllHistorySheet = false
+                },
+                onDismiss = { showAllHistorySheet = false }
+            )
+        }
+
+        if (showBodyTypeInfoSheet) {
+            BodyTypeInfoBottomSheet(
+                onDismiss = { showBodyTypeInfoSheet = false }
+            )
+        }
+
+        if (showWeightSuggestionsInfoSheet) {
+            WeightSuggestionsInfoBottomSheet(
+                onDismiss = { showWeightSuggestionsInfoSheet = false }
+            )
         }
 
         // =========================================================================
@@ -1297,6 +1440,7 @@ private fun BodyTypeMatrixCard(
     currentTypeVi: String,
     bmi: Double,
     fatPct: Double,
+    onInfoClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val cardBg = MaterialTheme.colorScheme.surfaceVariant
@@ -1341,12 +1485,17 @@ private fun BodyTypeMatrixCard(
                         )
                     }
                 }
-                Icon(
-                    imageVector = Icons.Rounded.Info,
-                    contentDescription = null,
-                    tint = textSecondary,
-                    modifier = Modifier.size(18.dp)
-                )
+                IconButton(
+                    onClick = onInfoClick,
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = "Giải thích ma trận thể trạng",
+                        tint = textSecondary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -1620,6 +1769,7 @@ private fun BodyTypeCell(
 @Composable
 private fun WeightSuggestionsCard(
     data: MijiaScaleData,
+    onInfoClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val cardBg = MaterialTheme.colorScheme.surfaceVariant
@@ -1647,12 +1797,17 @@ private fun WeightSuggestionsCard(
                     fontWeight = FontWeight.Bold,
                     color = textPrimary
                 )
-                Icon(
-                    imageVector = Icons.Rounded.Info,
-                    contentDescription = null,
-                    tint = textSecondary,
-                    modifier = Modifier.size(18.dp)
-                )
+                IconButton(
+                    onClick = onInfoClick,
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = "Giải thích gợi ý kiểm soát cân nặng",
+                        tint = textSecondary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -1873,9 +2028,9 @@ private fun WeightTrendChart(
         val maxW = (records.maxOfOrNull { it.weightKg } ?: 54.0) + 1.0
         val range = if (maxW > minW) maxW - minW else 1.0
 
-        val stepX = w / (records.size - 1)
+        val stepX = if (records.size > 1) w / (records.size - 1) else w / 2f
         val points = records.mapIndexed { index, rec ->
-            val x = index * stepX
+            val x = if (records.size > 1) index * stepX else w / 2f
             val y = (h - ((rec.weightKg - minW) / range * h)).toFloat().coerceIn(16f, h - 16f)
             Offset(x, y)
         }
@@ -1891,35 +2046,37 @@ private fun WeightTrendChart(
             )
         }
 
-        // Vùng đổ bóng gradient dưới đường cong
-        val fillPath = Path().apply {
-            moveTo(points.first().x, h)
-            points.forEach { lineTo(it.x, it.y) }
-            lineTo(points.last().x, h)
-            close()
-        }
-        drawPath(
-            path = fillPath,
-            brush = Brush.verticalGradient(
-                colors = listOf(CyanNeon.copy(alpha = 0.22f), Color.Transparent)
-            )
-        )
-
-        // Đường cong mượt mà
-        val strokePath = Path().apply {
-            moveTo(points.first().x, points.first().y)
-            for (i in 0 until points.size - 1) {
-                val p0 = points[i]
-                val p1 = points[i + 1]
-                val controlX = (p0.x + p1.x) / 2f
-                cubicTo(controlX, p0.y, controlX, p1.y, p1.x, p1.y)
+        if (points.size > 1) {
+            // Vùng đổ bóng gradient dưới đường cong
+            val fillPath = Path().apply {
+                moveTo(points.first().x, h)
+                points.forEach { lineTo(it.x, it.y) }
+                lineTo(points.last().x, h)
+                close()
             }
+            drawPath(
+                path = fillPath,
+                brush = Brush.verticalGradient(
+                    colors = listOf(CyanNeon.copy(alpha = 0.22f), Color.Transparent)
+                )
+            )
+
+            // Đường cong mượt mà
+            val strokePath = Path().apply {
+                moveTo(points.first().x, points.first().y)
+                for (i in 0 until points.size - 1) {
+                    val p0 = points[i]
+                    val p1 = points[i + 1]
+                    val controlX = (p0.x + p1.x) / 2f
+                    cubicTo(controlX, p0.y, controlX, p1.y, p1.x, p1.y)
+                }
+            }
+            drawPath(
+                path = strokePath,
+                color = CyanNeon,
+                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+            )
         }
-        drawPath(
-            path = strokePath,
-            color = CyanNeon,
-            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
-        )
 
         // Vẽ các điểm mốc trên biểu đồ (Điểm đang chọn sẽ nổi bật màu cam Mi Home)
         points.forEachIndexed { i, pt ->
@@ -2371,4 +2528,503 @@ private fun buildHeartRateDetail(data: MijiaScaleData): HealthMetricDetail {
         analysisAndSuggestions = "Nhịp tim lúc nghỉ ngơi ${data.heartRateBpm} bpm nằm trong dải bình thường của người trưởng thành khỏe mạnh.",
         definitionAndMeaning = "Nhịp tim tĩnh là số lần tim co bóp trong một phút khi cơ thể ở trạng thái nghỉ ngơi hoàn toàn, là thước đo quan trọng cho sức khỏe tim mạch."
     )
+}
+
+/**
+ * BottomSheet hiển thị danh sách toàn bộ các phiên đo cân nặng được lưu trữ từ Home Assistant
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WeightHistoryBottomSheet(
+    records: List<ScaleWeightRecord>,
+    selectedRecordIndex: Int?,
+    onSelectRecord: (Int?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val textPrimary = MaterialTheme.colorScheme.onBackground
+    val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val cardBg = MaterialTheme.colorScheme.surface
+    val cardBorder = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        dragHandle = {
+            BottomSheetDefaults.DragHandle(
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 6.dp)
+                .navigationBarsPadding()
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Lịch sử cân nặng Home Assistant",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = textPrimary
+                    )
+                    Text(
+                        text = "Lưu trữ ${records.size} lần đo. Chạm để xem lại thông số tương ứng.",
+                        fontSize = 12.sp,
+                        color = textSecondary
+                    )
+                }
+                if (selectedRecordIndex != null) {
+                    TextButton(onClick = { onSelectRecord(null) }) {
+                        Text(
+                            text = "Về mới nhất",
+                            color = Color(0xFFFF6E00),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Hiển thị danh sách từ mới nhất đến cũ nhất
+                records.indices.reversed().forEach { originalIdx ->
+                    val rec = records[originalIdx]
+                    val isSelected = (selectedRecordIndex == null && originalIdx == records.lastIndex) || selectedRecordIndex == originalIdx
+                    val isLatest = originalIdx == records.lastIndex
+
+                    val borderColor = if (isSelected) Color(0xFFFF6E00) else cardBorder
+                    val borderAlpha = if (isSelected) 1f else 0.4f
+
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelectRecord(originalIdx) },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = cardBg),
+                        border = androidx.compose.foundation.BorderStroke(if (isSelected) 1.5.dp else 1.dp, borderColor.copy(alpha = borderAlpha))
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = if (rec.fullTime.isNotBlank()) rec.fullTime else "${rec.dateLabel}/2026",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = textSecondary
+                                    )
+                                    if (isLatest) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = Color(0xFFFF6E00).copy(alpha = 0.15f)
+                                        ) {
+                                            Text(
+                                                text = "Mới nhất",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFFFF6E00),
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (isSelected) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = Color(0xFFFF6E00)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(3.dp))
+                                            Text(
+                                                text = "Đang chọn",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.Bottom) {
+                                    Text(
+                                        text = "${rec.weightKg}",
+                                        fontSize = 24.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = textPrimary
+                                    )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text(
+                                        text = "kg",
+                                        fontSize = 13.sp,
+                                        color = textSecondary,
+                                        modifier = Modifier.padding(bottom = 3.dp)
+                                    )
+                                }
+
+                                if (rec.bodyTypeVi.isNotBlank()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant
+                                    ) {
+                                        Text(
+                                            text = rec.bodyTypeVi,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = textPrimary,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column {
+                                    Text(text = "BMI", fontSize = 10.sp, color = textSecondary)
+                                    Text(text = "${rec.bmi}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = textPrimary)
+                                }
+                                Column {
+                                    Text(text = "Mỡ", fontSize = 10.sp, color = textSecondary)
+                                    Text(text = "${rec.bodyFatPercentage}%", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = textPrimary)
+                                }
+                                Column {
+                                    Text(text = "Cơ", fontSize = 10.sp, color = textSecondary)
+                                    Text(text = "${rec.muscleMassKg}kg", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = textPrimary)
+                                }
+                                Column {
+                                    Text(text = "BMR", fontSize = 10.sp, color = textSecondary)
+                                    Text(text = "${rec.bmrKcal} kcal", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = textPrimary)
+                                }
+                                Column {
+                                    Text(text = "Điểm", fontSize = 10.sp, color = textSecondary)
+                                    Text(text = "${rec.bodyScore}đ", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFF6E00))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp)
+                    .clickable { onDismiss() }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "Đóng",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = textPrimary
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+    }
+}
+
+/**
+ * BottomSheet giải thích ý nghĩa 9 dạng Thể trạng cơ thể trong Ma trận 2D
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BodyTypeInfoBottomSheet(
+    onDismiss: () -> Unit
+) {
+    val textPrimary = MaterialTheme.colorScheme.onBackground
+    val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        dragHandle = {
+            BottomSheetDefaults.DragHandle(
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 6.dp)
+                .navigationBarsPadding()
+        ) {
+            Text(
+                text = "Ma Trận Thể Trạng Cơ Thể (Mi Home)",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = textPrimary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Sơ đồ 9 nhóm thể trạng được phân tích dựa trên sự tương quan giữa chỉ số BMI (Trục tung) và tỷ lệ mỡ cơ thể % (Trục hoành):",
+                fontSize = 13.sp,
+                color = textSecondary,
+                lineHeight = 18.sp
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                BodyTypeExplanationCard(
+                    title = "1. Mảnh mai (Lean / Thon gọn)",
+                    tagColor = Color(0xFFFF6E00),
+                    desc = "BMI thấp (< 18.5) và tỷ lệ mỡ thấp (< 11%). Cơ thể ít mỡ và khối lượng cơ ở mức trung bình. Khuyến nghị bổ sung dinh dưỡng, tăng cường protein và tập kháng lực để tăng cơ bắp khỏe mạnh."
+                )
+                BodyTypeExplanationCard(
+                    title = "2. Thiếu cân (Underweight / Gầy)",
+                    tagColor = EnergyAmber,
+                    desc = "BMI thấp (< 18.5) kèm tỷ lệ mỡ ở mức tiêu chuẩn. Thể trạng gầy, dễ mệt mỏi và đề kháng kém. Nên ăn đủ bữa, bổ sung calo lành mạnh kết hợp vận động nhẹ."
+                )
+                BodyTypeExplanationCard(
+                    title = "3. Béo tiềm ẩn (Invisibly Obese / Skinny Fat)",
+                    tagColor = ErrorRed,
+                    desc = "BMI bình thường hoặc thấp nhưng tỷ lệ mỡ lại cao (> 21%). Dáng người trông mảnh khảnh nhưng cơ thể tích nhiều mỡ nội tạng do ít vận động. Cần cắt giảm đường, tinh bột xấu và tập gym/cardio."
+                )
+                BodyTypeExplanationCard(
+                    title = "4. Thon gọn (Slim)",
+                    tagColor = CyanNeon,
+                    desc = "BMI nằm trong ngưỡng chuẩn (18.5 - 24.0) và tỷ lệ mỡ thấp (11% - 16%). Cơ thể thon gọn, dẻo dai và ít mỡ thừa."
+                )
+                BodyTypeExplanationCard(
+                    title = "5. Cân đối (Fit / Standard)",
+                    tagColor = SuccessGreen,
+                    desc = "Thể trạng lý tưởng nhất! BMI chuẩn (18.5 - 24.0) và tỷ lệ mỡ chuẩn (16% - 21%). Tỷ lệ cơ và mỡ hài hòa, sức khỏe tổng thể và hệ miễn dịch tối ưu."
+                )
+                BodyTypeExplanationCard(
+                    title = "6. Mảnh mai cơ bắp (Slim & Muscular)",
+                    tagColor = ElectricBlue,
+                    desc = "BMI cận chuẩn, tỷ lệ mỡ rất thấp (< 10%) và khối lượng cơ bắp phát triển săn chắc. Vóc dáng gọn gàng, cơ bắp lộ rõ."
+                )
+                BodyTypeExplanationCard(
+                    title = "7. Cơ bắp (Muscular)",
+                    tagColor = Color(0xFF8B5CF6),
+                    desc = "BMI chuẩn kết hợp cơ bắp phát triển tốt và mỡ thấp. Thể lực và sức bền cao, chuyển hóa BMR vượt trội."
+                )
+                BodyTypeExplanationCard(
+                    title = "8. Cơ bắp vận động viên (Athletic)",
+                    tagColor = Color(0xFFEC4899),
+                    desc = "BMI cao (> 24.0) do cơ bắp cực kỳ phát triển chứ không phải do mỡ. Thường gặp ở vận động viên hoặc người tập thể hình chuyên nghiệp."
+                )
+                BodyTypeExplanationCard(
+                    title = "9. Thừa cân & Béo phì (Overweight / Obese)",
+                    tagColor = ErrorRed,
+                    desc = "BMI và lượng mỡ đều vượt mức tiêu chuẩn. Cần lập kế hoạch thâm hụt calo dinh dưỡng và tập luyện thường xuyên để bảo vệ tim mạch."
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp)
+                    .clickable { onDismiss() }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "Đã hiểu",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = textPrimary
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+    }
+}
+
+/**
+ * BottomSheet giải thích ý nghĩa các dòng Gợi ý kiểm soát cân nặng
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WeightSuggestionsInfoBottomSheet(
+    onDismiss: () -> Unit
+) {
+    val textPrimary = MaterialTheme.colorScheme.onBackground
+    val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        dragHandle = {
+            BottomSheetDefaults.DragHandle(
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 6.dp)
+                .navigationBarsPadding()
+        ) {
+            Text(
+                text = "Gợi Ý Kiểm Soát Cân Nặng Là Gì?",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = textPrimary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Các mục tiêu định hướng giúp bạn đạt được vóc dáng lý tưởng và sức khỏe bền vững nhất:",
+                fontSize = 13.sp,
+                color = textSecondary,
+                lineHeight = 18.sp
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                BodyTypeExplanationCard(
+                    title = "Cân nặng tiêu chuẩn",
+                    tagColor = CyanNeon,
+                    desc = "Được tính toán dựa trên chiều cao của bạn theo chỉ số BMI lý tưởng (BMI = 22.0 theo chuẩn WHO: Cân nặng = 22.0 × Chiều cao²). Đây là mốc cân nặng tối ưu cho sức khỏe tim mạch và tuổi thọ."
+                )
+                BodyTypeExplanationCard(
+                    title = "Kiểm soát cân nặng",
+                    tagColor = Color(0xFFFF6E00),
+                    desc = "Khoảng chênh lệch giữa cân nặng hiện tại và cân nặng tiêu chuẩn. Dấu (+) biểu thị bạn đang thiếu cân và cần tăng thêm; dấu (-) biểu thị bạn cần giảm cân để đạt mốc chuẩn."
+                )
+                BodyTypeExplanationCard(
+                    title = "Kiểm soát mỡ",
+                    tagColor = EnergyAmber,
+                    desc = "Mục tiêu điều chỉnh lượng mỡ trong cơ thể. Khi tỷ lệ mỡ của bạn đã ở mức an toàn (< 10%), hệ thống sẽ đề xuất 'Giữ nguyên cân nặng' để tránh việc sụt giảm mỡ thiết yếu."
+                )
+                BodyTypeExplanationCard(
+                    title = "Kiểm soát cơ bắp",
+                    tagColor = SuccessGreen,
+                    desc = "Khối lượng cơ bắp khuyến nghị tăng cường. Việc tăng cơ bắp sẽ nâng cao tỷ lệ trao đổi chất cơ bản (BMR), giúp cơ thể đốt mỡ tự nhiên ngay cả khi ngủ và tạo phom dáng săn chắc."
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp)
+                    .clickable { onDismiss() }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "Đã hiểu",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = textPrimary
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+    }
+}
+
+@Composable
+private fun BodyTypeExplanationCard(
+    title: String,
+    tagColor: Color,
+    desc: String
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(tagColor)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = title,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = desc,
+                fontSize = 12.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                lineHeight = 17.sp
+            )
+        }
+    }
 }

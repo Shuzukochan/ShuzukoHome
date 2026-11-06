@@ -78,6 +78,7 @@ class HomeAssistantRepositoryImpl(
     private var lastDetectedScaleWeightEntityId: String? = null
     private var lastDetectedScaleScoreEntityId: String? = null
     private var lastDetectedScaleFatEntityId: String? = null
+    private var lastDetectedScaleBmrEntityId: String? = null
 
     // Nồi chiên không dầu Mi Smart Air Fryer
     private val _airFryerDataFlow = MutableStateFlow<AirFryerData?>(preferencesManager.loadCachedAirFryerData())
@@ -260,7 +261,7 @@ class HomeAssistantRepositoryImpl(
                     val rawScaleData = parseScaleFromJson(jsonArray)
                     val weightEid = lastDetectedScaleWeightEntityId
                     val haHistory = if (!weightEid.isNullOrBlank()) {
-                        fetchScaleHistoryFromHa(cleanUrl, cleanToken, weightEid, lastDetectedScaleScoreEntityId, lastDetectedScaleFatEntityId)
+                        fetchScaleHistoryFromHa(cleanUrl, cleanToken, weightEid, lastDetectedScaleScoreEntityId, lastDetectedScaleFatEntityId, lastDetectedScaleBmrEntityId)
                     } else {
                         emptyList()
                     }
@@ -1476,6 +1477,8 @@ class HomeAssistantRepositoryImpl(
                     entityId.contains("ecw") || entityId.contains("icw") || entityId.contains("tbw") ||
                     entityId.contains("skeletal_muscle") || entityId.contains("muscle_mass") ||
                     entityId.contains("bone_mass") || entityId.contains("metabolic_age") ||
+                    entityId.contains("bmr") || entityId.contains("basal") || entityId.contains("metabolism") ||
+                    friendlyName.contains("bmr") || friendlyName.contains("chuyển hóa") || friendlyName.contains("trao đổi chất") ||
                     entityId.contains("body_score") || entityId.contains("body_type") ||
                     entityId.contains("visceral") || entityId.contains("protein") ||
                     entityId.contains("lean_mass") || entityId.contains("fat_free")
@@ -1499,6 +1502,8 @@ class HomeAssistantRepositoryImpl(
                 if (attrs.has("visceral_fat")) visceral = attrs.optInt("visceral_fat")
                 if (attrs.has("heart_rate")) heartRate = attrs.optInt("heart_rate")
                 if (attrs.has("bmr")) bmrFromHa = attrs.optInt("bmr")
+                if (attrs.has("basal_metabolism")) bmrFromHa = attrs.optInt("basal_metabolism")
+                if (attrs.has("basal_metabolic_rate")) bmrFromHa = attrs.optInt("basal_metabolic_rate")
                 if (attrs.has("metabolic_age")) metabolicAge = attrs.optInt("metabolic_age")
                 if (attrs.has("body_score")) bodyScore = attrs.optInt("body_score")
                 if (attrs.has("body_type")) bodyType = attrs.optString("body_type")
@@ -1613,8 +1618,9 @@ class HomeAssistantRepositoryImpl(
                 }
 
                 // BMR
-                if (stateNum != null && (entityId.contains("bmr") || friendlyName.contains("chuyển hóa") || friendlyName.contains("trao đổi chất") || unit == "kcal")) {
-                    bmrFromHa = stateNum.toInt()
+                if (stateNum != null && (entityId.contains("bmr") || entityId.contains("basal") || friendlyName.contains("bmr") || friendlyName.contains("chuyển hóa") || friendlyName.contains("trao đổi chất") || unit == "kcal")) {
+                    bmrFromHa = Math.round(stateNum).toInt()
+                    lastDetectedScaleBmrEntityId = entity.optString("entity_id", "")
                 }
 
                 // Metabolic Age
@@ -1692,8 +1698,8 @@ class HomeAssistantRepositoryImpl(
         val updatedHistory = current.trendHistory.toMutableList()
         val todayLabel = try {
             val dPart = finalTime.split(" ")[0].split("/")
-            if (dPart.size >= 2) "${dPart[0]}/${dPart[1]}" else "16/10"
-        } catch (_: Exception) { "16/10" }
+            if (dPart.size >= 2) "${dPart[0]}/${dPart[1]}" else SimpleDateFormat("d/M", Locale.getDefault()).format(Date())
+        } catch (_: Exception) { SimpleDateFormat("d/M", Locale.getDefault()).format(Date()) }
 
         val newRecord = shuzuko.home.domain.model.ScaleWeightRecord(
             dateLabel = todayLabel,
@@ -1721,11 +1727,11 @@ class HomeAssistantRepositoryImpl(
 
         if (updatedHistory.isNotEmpty()) {
             val last = updatedHistory.last()
-            if (last.dateLabel == todayLabel || last.dateLabel == "16/10") {
+            if (last.dateLabel == todayLabel) {
                 updatedHistory[updatedHistory.size - 1] = newRecord
             } else {
                 updatedHistory.add(newRecord)
-                if (updatedHistory.size > 20) updatedHistory.removeAt(0)
+                if (updatedHistory.size > 60) updatedHistory.removeAt(0)
             }
         } else {
             updatedHistory.add(newRecord)
@@ -2580,6 +2586,7 @@ class HomeAssistantRepositoryImpl(
         weightEntityId: String,
         scoreEntityId: String? = null,
         fatEntityId: String? = null,
+        bmrEntityId: String? = null,
         days: Int = 90
     ): List<shuzuko.home.domain.model.ScaleWeightRecord> = withContext(Dispatchers.IO) {
         try {
@@ -2596,7 +2603,7 @@ class HomeAssistantRepositoryImpl(
             val isoEnd = isoFormatter.format(calEnd.time)
             val encodedEnd = URLEncoder.encode(isoEnd, "UTF-8")
 
-            val targetEids = listOfNotNull(weightEntityId, scoreEntityId, fatEntityId).distinct().joinToString(",")
+            val targetEids = listOfNotNull(weightEntityId, scoreEntityId, fatEntityId, bmrEntityId).distinct().joinToString(",")
             val historyUrl = "$cleanUrl/api/history/period/$isoStart?filter_entity_id=$targetEids&end_time=$encodedEnd"
             val request = Request.Builder()
                 .url(historyUrl)
@@ -2613,6 +2620,7 @@ class HomeAssistantRepositoryImpl(
 
             val scoresByDay = mutableMapOf<String, Int>()
             val fatsByDay = mutableMapOf<String, Double>()
+            val bmrsByDay = mutableMapOf<String, Int>()
             val weightsList = mutableListOf<Triple<Date, Double, JSONObject>>()
 
             client.newCall(request).execute().use { response ->
@@ -2642,6 +2650,8 @@ class HomeAssistantRepositoryImpl(
                             scoresByDay[dayKey] = stateNum.toInt()
                         } else if (eid == fatEntityId?.lowercase() || (eid.contains("fat") && !eid.contains("visceral"))) {
                             fatsByDay[dayKey] = stateNum
+                        } else if (eid == bmrEntityId?.lowercase() || eid.contains("bmr") || eid.contains("basal")) {
+                            bmrsByDay[dayKey] = Math.round(stateNum).toInt()
                         } else if (eid == weightEntityId.lowercase() || eid.contains("weight")) {
                             if (stateNum in 20.0..250.0) {
                                 val attrs = stateObj.optJSONObject("attributes") ?: JSONObject()
@@ -2670,7 +2680,7 @@ class HomeAssistantRepositoryImpl(
                 val bone = attrs.optDouble("bone_mass", 2.6)
                 val protein = attrs.optDouble("protein", 19.8)
                 val heartRate = attrs.optInt("heart_rate", 78)
-                val bmr = attrs.optInt("bmr", 1422)
+                val bmr = bmrsByDay[dateLabel] ?: attrs.optInt("bmr", attrs.optInt("basal_metabolism", 1411))
                 val ecwTbw = attrs.optDouble("ecw_tbw_ratio", 0.39)
                 val score = scoresByDay[dateLabel] ?: attrs.optInt("body_score", if (bmi in 18.5..24.0) 85 else 82)
                 val fatFree = Math.round((roundedWeight * (1.0 - (bodyFat / 100.0))) * 10.0) / 10.0
@@ -2708,7 +2718,7 @@ class HomeAssistantRepositoryImpl(
 
             records.sortedBy { it.timestamp }
                 .distinctBy { it.dateLabel }
-                .takeLast(20)
+                .takeLast(60)
         } catch (_: Exception) {
             emptyList()
         }
