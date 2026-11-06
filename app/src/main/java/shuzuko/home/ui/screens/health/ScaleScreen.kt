@@ -117,8 +117,30 @@ data class HealthMetricDetail(
     val thresholdLabels: List<String>,
     val segments: List<MetricRangeSegment>,
     val analysisAndSuggestions: String,
-    val definitionAndMeaning: String
+    val definitionAndMeaning: String,
+    val diffFromPrevious: Double? = null,
+    val diffText: String? = null
 )
+
+private fun computeMetricDiff(
+    currentVal: Double,
+    prevVal: Double?,
+    unit: String = "",
+    decimals: Int = 1
+): Pair<Double?, String?> {
+    if (prevVal == null || prevVal <= 0.0) return Pair(null, null)
+    val diff = currentVal - prevVal
+    val factor = Math.pow(10.0, decimals.toDouble())
+    val roundedDiff = Math.round(diff * factor) / factor
+    val absFormatted = String.format(Locale.US, "%.${decimals}f", Math.abs(roundedDiff))
+    val unitSuffix = if (unit.isNotBlank()) " $unit" else ""
+    val text = when {
+        roundedDiff > 0.0001 -> "↑ Tăng $absFormatted$unitSuffix so với lần đo trước"
+        roundedDiff < -0.0001 -> "↓ Giảm $absFormatted$unitSuffix so với lần đo trước"
+        else -> "Không thay đổi so với lần đo trước"
+    }
+    return Pair(roundedDiff, text)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -250,6 +272,16 @@ fun ScaleScreen(
         }
     }
 
+    val currentRecordIndex = remember(data.trendHistory, selectedRecordIndex) {
+        selectedRecordIndex ?: data.trendHistory.lastIndex
+    }
+
+    val previousRecord = remember(data.trendHistory, currentRecordIndex) {
+        if (currentRecordIndex > 0 && currentRecordIndex in data.trendHistory.indices) {
+            data.trendHistory.getOrNull(currentRecordIndex - 1)
+        } else null
+    }
+
     val textPrimary = MaterialTheme.colorScheme.onBackground
     val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
     val cardBg = MaterialTheme.colorScheme.surfaceVariant
@@ -360,6 +392,31 @@ fun ScaleScreen(
                     fontSize = 13.sp,
                     color = textSecondary
                 )
+
+                if (previousRecord != null && previousRecord.weightKg > 0.0) {
+                    val rawDiff = displayedData.weightKg - previousRecord.weightKg
+                    val weightDiff = Math.round(rawDiff * 10.0) / 10.0
+                    if (Math.abs(weightDiff) >= 0.05) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        val isIncrease = weightDiff > 0.0
+                        val arrow = if (isIncrease) "↑" else "↓"
+                        val diffColor = if (isIncrease) Color(0xFFFF6E00) else CyanNeon
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "$arrow ${String.format(Locale.US, "%.1f", Math.abs(weightDiff))} kg",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = diffColor
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "so với lần đo trước",
+                                fontSize = 12.sp,
+                                color = textSecondary
+                            )
+                        }
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(20.dp))
@@ -389,22 +446,6 @@ fun ScaleScreen(
                                 fontWeight = FontWeight.Bold,
                                 color = textPrimary
                             )
-                            if (data.trendHistory.isNotEmpty()) {
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = Color(0xFFFF6E00).copy(alpha = 0.15f),
-                                    border = androidx.compose.foundation.BorderStroke(0.8.dp, Color(0xFFFF6E00).copy(alpha = 0.35f))
-                                ) {
-                                    Text(
-                                        text = "${data.trendHistory.size} lần",
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFFFF6E00),
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
                         }
 
                         Row(
@@ -503,11 +544,12 @@ fun ScaleScreen(
             // 4. Thẻ Điểm Thể Chất - Đặt trực tiếp dưới Lịch Sử Cân Nặng (100% Tiếng Việt, tương tác theo phiên đo)
             BodyScoreCard(
                 data = displayedData,
+                previousRecord = previousRecord,
                 onBmiClick = {
-                    selectedMetric = buildBmiDetail(displayedData)
+                    selectedMetric = buildBmiDetail(displayedData, previousRecord)
                 },
                 onFatClick = {
-                    selectedMetric = buildBodyFatDetail(displayedData)
+                    selectedMetric = buildBodyFatDetail(displayedData, previousRecord)
                 },
                 modifier = Modifier.fillMaxWidth()
             )
@@ -517,9 +559,9 @@ fun ScaleScreen(
             // 5. Ba chỉ số nhanh tổng quan (100% Tiếng Việt, tương tác theo phiên đo)
             BiometricsQuickCards(
                 data = displayedData,
-                onFatFreeClick = { selectedMetric = buildFatFreeDetail(displayedData) },
-                onMetabolicAgeClick = { selectedMetric = buildMetabolicAgeDetail(displayedData) },
-                onHeartRateClick = { selectedMetric = buildHeartRateDetail(displayedData) },
+                onFatFreeClick = { selectedMetric = buildFatFreeDetail(displayedData, previousRecord) },
+                onMetabolicAgeClick = { selectedMetric = buildMetabolicAgeDetail(displayedData, previousRecord) },
+                onHeartRateClick = { selectedMetric = buildHeartRateDetail(displayedData, previousRecord) },
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -570,7 +612,7 @@ fun ScaleScreen(
                         status = muscleGrading,
                         icon = Icons.Rounded.FitnessCenter,
                         iconColor = ElectricBlue,
-                        onClick = { selectedMetric = buildMuscleDetail(displayedData) },
+                        onClick = { selectedMetric = buildMuscleDetail(displayedData, previousRecord) },
                         modifier = Modifier.weight(1f)
                     )
 
@@ -582,7 +624,7 @@ fun ScaleScreen(
                         status = skeletalGrading,
                         icon = Icons.Rounded.Accessibility,
                         iconColor = CyanNeon,
-                        onClick = { selectedMetric = buildSkeletalMuscleDetail(displayedData) },
+                        onClick = { selectedMetric = buildSkeletalMuscleDetail(displayedData, previousRecord) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -599,7 +641,7 @@ fun ScaleScreen(
                         status = cellGrading,
                         icon = Icons.Rounded.Grain,
                         iconColor = Color(0xFF10B981),
-                        onClick = { selectedMetric = buildBodyCellDetail(displayedData) },
+                        onClick = { selectedMetric = buildBodyCellDetail(displayedData, previousRecord) },
                         modifier = Modifier.weight(1f)
                     )
 
@@ -611,7 +653,7 @@ fun ScaleScreen(
                         status = proteinGrading,
                         icon = Icons.Rounded.Restaurant,
                         iconColor = Color(0xFF8B5CF6),
-                        onClick = { selectedMetric = buildProteinDetail(displayedData) },
+                        onClick = { selectedMetric = buildProteinDetail(displayedData, previousRecord) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -643,7 +685,7 @@ fun ScaleScreen(
                         status = waterGrading,
                         icon = Icons.Rounded.WaterDrop,
                         iconColor = CyanNeon,
-                        onClick = { selectedMetric = buildWaterDetail(displayedData) },
+                        onClick = { selectedMetric = buildWaterDetail(displayedData, previousRecord) },
                         modifier = Modifier.weight(1f)
                     )
 
@@ -655,7 +697,7 @@ fun ScaleScreen(
                         status = boneGrading,
                         icon = Icons.Rounded.Shield,
                         iconColor = SuccessGreen,
-                        onClick = { selectedMetric = buildBoneDetail(displayedData) },
+                        onClick = { selectedMetric = buildBoneDetail(displayedData, previousRecord) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -672,7 +714,7 @@ fun ScaleScreen(
                         status = ecwGrading,
                         icon = Icons.Rounded.Opacity,
                         iconColor = CyanAccent,
-                        onClick = { selectedMetric = buildEcwDetail(displayedData) },
+                        onClick = { selectedMetric = buildEcwDetail(displayedData, previousRecord) },
                         modifier = Modifier.weight(1f)
                     )
 
@@ -684,7 +726,7 @@ fun ScaleScreen(
                         status = icwGrading,
                         icon = Icons.Rounded.WaterDrop,
                         iconColor = ElectricBlue,
-                        onClick = { selectedMetric = buildIcwDetail(displayedData) },
+                        onClick = { selectedMetric = buildIcwDetail(displayedData, previousRecord) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -698,7 +740,7 @@ fun ScaleScreen(
                     status = ecwTbwGrading,
                     icon = Icons.Rounded.Speed,
                     iconColor = if (ecwTbwVal <= 39.0) SuccessGreen else EnergyAmber,
-                    onClick = { selectedMetric = buildEcwTbwDetail(displayedData) },
+                    onClick = { selectedMetric = buildEcwTbwDetail(displayedData, previousRecord) },
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -728,7 +770,7 @@ fun ScaleScreen(
                     status = bmrGrading,
                     icon = Icons.Rounded.LocalFireDepartment,
                     iconColor = Color(0xFFFF5252),
-                    onClick = { selectedMetric = buildBmrDetail(displayedData) },
+                    onClick = { selectedMetric = buildBmrDetail(displayedData, previousRecord) },
                     modifier = Modifier.weight(1f)
                 )
 
@@ -740,7 +782,7 @@ fun ScaleScreen(
                     status = visceralGrading,
                     icon = Icons.Rounded.Shield,
                     iconColor = if (displayedData.visceralFatRating <= 9) SuccessGreen else EnergyAmber,
-                    onClick = { selectedMetric = buildVisceralFatDetail(displayedData) },
+                    onClick = { selectedMetric = buildVisceralFatDetail(displayedData, previousRecord) },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -878,14 +920,24 @@ private fun MetricDetailContent(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Dòng so sánh lần đo
-        Text(
-            text = "Không thay đổi so với lần đo trước",
-            fontSize = 13.sp,
-            color = textSecondary
-        )
+        // Dòng so sánh lần đo: Nếu có dữ liệu để so sánh thì hiển thị kèm mũi tên và số liệu, nếu không thì ẩn
+        if (!detail.diffText.isNullOrBlank()) {
+            val isIncrease = (detail.diffFromPrevious ?: 0.0) > 0.0001
+            val isDecrease = (detail.diffFromPrevious ?: 0.0) < -0.0001
+            val diffColor = when {
+                isIncrease -> Color(0xFFFF6E00)
+                isDecrease -> CyanNeon
+                else -> textSecondary
+            }
+            Text(
+                text = detail.diffText,
+                fontSize = 13.sp,
+                fontWeight = if (isIncrease || isDecrease) FontWeight.SemiBold else FontWeight.Normal,
+                color = diffColor
+            )
 
-        Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+        }
 
         // Đường kẻ phân cách mỏng
         Box(
@@ -1091,6 +1143,7 @@ private fun MetricRangeGauge(
 @Composable
 private fun BodyScoreCard(
     data: MijiaScaleData,
+    previousRecord: ScaleWeightRecord? = null,
     onBmiClick: () -> Unit = {},
     onFatClick: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -1183,14 +1236,25 @@ private fun BodyScoreCard(
                             fontWeight = FontWeight.Bold,
                             color = textPrimary
                         )
-                        if (data.weightChangeDiffKg != 0.0) {
+
+                        val bmiDiff = if (previousRecord != null && previousRecord.bmi > 0.0) {
+                            val rawDiff = data.bmi - previousRecord.bmi
+                            Math.round(rawDiff * 10.0) / 10.0
+                        } else null
+
+                        if (bmiDiff != null && Math.abs(bmiDiff) >= 0.05) {
+                            val isIncrease = bmiDiff > 0.0
+                            val arrow = if (isIncrease) "↑" else "↓"
+                            val diffColor = if (isIncrease) Color(0xFFFF6E00) else CyanNeon
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "↓${String.format(Locale.US, "%.1f", data.weightChangeDiffKg)}",
+                                text = "$arrow${String.format(Locale.US, "%.1f", Math.abs(bmiDiff))}",
                                 fontSize = 12.sp,
-                                color = textSecondary
+                                fontWeight = FontWeight.SemiBold,
+                                color = diffColor
                             )
                         }
+
                         Spacer(modifier = Modifier.weight(1f))
                         Icon(
                             imageVector = Icons.Rounded.ChevronRight,
@@ -1247,6 +1311,25 @@ private fun BodyScoreCard(
                             fontWeight = FontWeight.Bold,
                             color = textPrimary
                         )
+
+                        val fatDiff = if (previousRecord != null && previousRecord.bodyFatPercentage > 0.0) {
+                            val rawDiff = data.bodyFatPercentage - previousRecord.bodyFatPercentage
+                            Math.round(rawDiff * 10.0) / 10.0
+                        } else null
+
+                        if (fatDiff != null && Math.abs(fatDiff) >= 0.05) {
+                            val isIncrease = fatDiff > 0.0
+                            val arrow = if (isIncrease) "↑" else "↓"
+                            val diffColor = if (isIncrease) Color(0xFFFF6E00) else CyanNeon
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "$arrow${String.format(Locale.US, "%.1f", Math.abs(fatDiff))}%",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = diffColor
+                            )
+                        }
+
                         Spacer(modifier = Modifier.weight(1f))
                         Icon(
                             imageVector = Icons.Rounded.ChevronRight,
@@ -2126,7 +2209,7 @@ private fun WeightTrendChart(
 // --- CÁC HÀM XÂY DỰNG CHI TIẾT CHỈ SỐ SỨC KHỎE CHO BOTTOM SHEET ---
 // =========================================================================================
 
-private fun buildMuscleDetail(data: MijiaScaleData): HealthMetricDetail {
+private fun buildMuscleDetail(data: MijiaScaleData, prev: ScaleWeightRecord? = null): HealthMetricDetail {
     val grading = if (data.muscleMassKg < 44.9) "Thấp" else if (data.muscleMassKg <= 56.7) "Tiêu chuẩn" else "Tốt"
     val gradingColor = if (data.muscleMassKg < 44.9) EnergyAmber else if (data.muscleMassKg <= 56.7) SuccessGreen else Color(0xFF10B981)
     val advice = if (data.muscleMassKg < 44.9) {
@@ -2136,6 +2219,7 @@ private fun buildMuscleDetail(data: MijiaScaleData): HealthMetricDetail {
     } else {
         "Khối lượng cơ bắp của bạn rất tuyệt vời! Cơ thể săn chắc giúp tăng tốc độ trao đổi chất và duy trì vóc dáng khỏe mạnh."
     }
+    val (diffVal, diffStr) = computeMetricDiff(data.muscleMassKg, prev?.muscleMassKg, "kg", 1)
     return HealthMetricDetail(
         title = "Khối lượng cơ",
         valueFormatted = String.format(Locale.US, "%.1f", data.muscleMassKg),
@@ -2153,11 +2237,13 @@ private fun buildMuscleDetail(data: MijiaScaleData): HealthMetricDetail {
             MetricRangeSegment("Tốt", Color(0xFF84CC16))
         ),
         analysisAndSuggestions = advice,
-        definitionAndMeaning = "Cơ bắp là mô lớn nhất trong cơ thể con người, đóng vai trò rất quan trọng trong việc duy trì nhiệt độ và chuyển động cơ thể, cũng như duy trì nhịp tim và tạo nhiệt lượng. Cơ bắp được chia thành ba loại: cơ xương, cơ trơn và cơ tim, trong đó cơ xương chiếm khoảng 40% trọng lượng cơ thể."
+        definitionAndMeaning = "Cơ bắp là mô lớn nhất trong cơ thể con người, đóng vai trò rất quan trọng trong việc duy trì nhiệt độ và chuyển động cơ thể, cũng như duy trì nhịp tim và tạo nhiệt lượng. Cơ bắp được chia thành ba loại: cơ xương, cơ trơn và cơ tim, trong đó cơ xương chiếm khoảng 40% trọng lượng cơ thể.",
+        diffFromPrevious = diffVal,
+        diffText = diffStr
     )
 }
 
-private fun buildSkeletalMuscleDetail(data: MijiaScaleData): HealthMetricDetail {
+private fun buildSkeletalMuscleDetail(data: MijiaScaleData, prev: ScaleWeightRecord? = null): HealthMetricDetail {
     val grading = if (data.skeletalMuscleMassKg < 24.0) "Thấp" else if (data.skeletalMuscleMassKg <= 32.0) "Tiêu chuẩn" else "Tốt"
     val gradingColor = if (data.skeletalMuscleMassKg < 24.0) EnergyAmber else SuccessGreen
     val advice = if (data.skeletalMuscleMassKg < 24.0) {
@@ -2165,6 +2251,7 @@ private fun buildSkeletalMuscleDetail(data: MijiaScaleData): HealthMetricDetail 
     } else {
         "Khối lượng cơ xương của bạn đạt chuẩn lý tưởng. Cơ xương khỏe mạnh giúp nâng đỡ khung xương, bảo vệ các khớp và tăng cường khả năng vận động."
     }
+    val (diffVal, diffStr) = computeMetricDiff(data.skeletalMuscleMassKg, prev?.skeletalMuscleMassKg, "kg", 1)
     return HealthMetricDetail(
         title = "Khối lượng cơ xương",
         valueFormatted = String.format(Locale.US, "%.1f", data.skeletalMuscleMassKg),
@@ -2182,12 +2269,15 @@ private fun buildSkeletalMuscleDetail(data: MijiaScaleData): HealthMetricDetail 
             MetricRangeSegment("Tốt", Color(0xFF84CC16))
         ),
         analysisAndSuggestions = advice,
-        definitionAndMeaning = "Cơ xương là loại cơ bám vào xương thông qua gân và chịu sự điều khiển có ý thức của hệ thần kinh, chịu trách nhiệm cho mọi cử động và tư thế của cơ thể."
+        definitionAndMeaning = "Cơ xương là loại cơ bám vào xương thông qua gân và chịu sự điều khiển có ý thức của hệ thần kinh, chịu trách nhiệm cho mọi cử động và tư thế của cơ thể.",
+        diffFromPrevious = diffVal,
+        diffText = diffStr
     )
 }
 
-private fun buildBodyCellDetail(data: MijiaScaleData): HealthMetricDetail {
+private fun buildBodyCellDetail(data: MijiaScaleData, prev: ScaleWeightRecord? = null): HealthMetricDetail {
     val grading = if (data.bodyCellMassKg < 28.0) "Thấp" else if (data.bodyCellMassKg <= 36.0) "Tiêu chuẩn" else "Tốt"
+    val (diffVal, diffStr) = computeMetricDiff(data.bodyCellMassKg, prev?.bodyCellMassKg, "kg", 2)
     return HealthMetricDetail(
         title = "Khối lượng tế bào",
         valueFormatted = String.format(Locale.US, "%.2f", data.bodyCellMassKg),
@@ -2205,17 +2295,20 @@ private fun buildBodyCellDetail(data: MijiaScaleData): HealthMetricDetail {
             MetricRangeSegment("Tốt", Color(0xFF84CC16))
         ),
         analysisAndSuggestions = "Khối lượng tế bào phản ánh các mô hoạt động chuyển hóa chính (cơ, nội tạng, tế bào thần kinh). Chỉ số này đạt chuẩn chứng tỏ các cơ quan đang hoạt động rất tốt.",
-        definitionAndMeaning = "Khối lượng tế bào cơ thể (Body Cell Mass - BCM) bao gồm toàn bộ tế bào sống có khả năng chuyển hóa oxy và năng lượng, là chỉ số quan trọng phản ánh tình trạng dinh dưỡng tế bào."
+        definitionAndMeaning = "Khối lượng tế bào cơ thể (Body Cell Mass - BCM) bao gồm toàn bộ tế bào sống có khả năng chuyển hóa oxy và năng lượng, là chỉ số quan trọng phản ánh tình trạng dinh dưỡng tế bào.",
+        diffFromPrevious = diffVal,
+        diffText = diffStr
     )
 }
 
-private fun buildProteinDetail(data: MijiaScaleData): HealthMetricDetail {
+private fun buildProteinDetail(data: MijiaScaleData, prev: ScaleWeightRecord? = null): HealthMetricDetail {
     val grading = if (data.proteinPercentage < 16.0) "Thấp" else if (data.proteinPercentage <= 20.0) "Tiêu chuẩn" else "Tốt"
     val advice = if (data.proteinPercentage < 16.0) {
         "Tỷ lệ protein trong cơ thể đang thiếu hụt. Hãy bổ sung thêm các loại đậu, ức gà, cá, trứng vào bữa ăn hàng ngày."
     } else {
         "Tỷ lệ đạm trong cơ thể bạn rất tốt, đảm bảo quá trình tái tạo mô và giúp hệ miễn dịch luôn vững vàng."
     }
+    val (diffVal, diffStr) = computeMetricDiff(data.proteinPercentage, prev?.proteinPercentage, "%", 1)
     return HealthMetricDetail(
         title = "Tỷ lệ đạm (Protein)",
         valueFormatted = String.format(Locale.US, "%.1f", data.proteinPercentage),
@@ -2233,11 +2326,13 @@ private fun buildProteinDetail(data: MijiaScaleData): HealthMetricDetail {
             MetricRangeSegment("Tốt", Color(0xFF84CC16))
         ),
         analysisAndSuggestions = advice,
-        definitionAndMeaning = "Protein là thành phần cấu tạo chính của cơ bắp, cơ quan nội tạng, da và enzyme. Cơ thể cần đủ protein để sửa chữa các mô bị tổn thương và duy trì năng lượng sống."
+        definitionAndMeaning = "Protein là thành phần cấu tạo chính của cơ bắp, cơ quan nội tạng, da và enzyme. Cơ thể cần đủ protein để sửa chữa các mô bị tổn thương và duy trì năng lượng sống.",
+        diffFromPrevious = diffVal,
+        diffText = diffStr
     )
 }
 
-private fun buildBodyFatDetail(data: MijiaScaleData): HealthMetricDetail {
+private fun buildBodyFatDetail(data: MijiaScaleData, prev: ScaleWeightRecord? = null): HealthMetricDetail {
     val grading = if (data.bodyFatPercentage < 11.0) "Thấp" else if (data.bodyFatPercentage <= 21.0) "Tiêu chuẩn" else "Cao"
     val gradingColor = if (data.bodyFatPercentage < 11.0) EnergyAmber else if (data.bodyFatPercentage <= 21.0) SuccessGreen else ErrorRed
     val advice = if (data.bodyFatPercentage < 11.0) {
@@ -2247,6 +2342,7 @@ private fun buildBodyFatDetail(data: MijiaScaleData): HealthMetricDetail {
     } else {
         "Tỷ lệ mỡ đang vượt mức khuyến nghị. Nên tăng cường vận động aerobic (chạy bộ, đạp xe) và hạn chế đường, đồ ngọt."
     }
+    val (diffVal, diffStr) = computeMetricDiff(data.bodyFatPercentage, prev?.bodyFatPercentage, "%", 1)
     return HealthMetricDetail(
         title = "Tỷ lệ mỡ cơ thể",
         valueFormatted = String.format(Locale.US, "%.1f", data.bodyFatPercentage),
@@ -2264,12 +2360,15 @@ private fun buildBodyFatDetail(data: MijiaScaleData): HealthMetricDetail {
             MetricRangeSegment("Cao", Color(0xFFEF4444))
         ),
         analysisAndSuggestions = advice,
-        definitionAndMeaning = "Tỷ lệ mỡ cơ thể là phần trăm trọng lượng mỡ so với toàn bộ trọng lượng cơ thể. Mỡ vừa có vai trò dự trữ năng lượng và bảo vệ cơ thể, nhưng nếu quá nhiều sẽ gây áp lực cho tim mạch."
+        definitionAndMeaning = "Tỷ lệ mỡ cơ thể là phần trăm trọng lượng mỡ so với toàn bộ trọng lượng cơ thể. Mỡ vừa có vai trò dự trữ năng lượng và bảo vệ cơ thể, nhưng nếu quá nhiều sẽ gây áp lực cho tim mạch.",
+        diffFromPrevious = diffVal,
+        diffText = diffStr
     )
 }
 
-private fun buildWaterDetail(data: MijiaScaleData): HealthMetricDetail {
+private fun buildWaterDetail(data: MijiaScaleData, prev: ScaleWeightRecord? = null): HealthMetricDetail {
     val grading = if (data.bodyWaterPercentage < 55.0) "Thấp" else if (data.bodyWaterPercentage <= 65.0) "Tiêu chuẩn" else "Tốt"
+    val (diffVal, diffStr) = computeMetricDiff(data.bodyWaterPercentage, prev?.bodyWaterPercentage, "%", 1)
     return HealthMetricDetail(
         title = "Nước toàn cơ thể",
         valueFormatted = String.format(Locale.US, "%.1f", data.bodyWaterPercentage),
@@ -2287,12 +2386,15 @@ private fun buildWaterDetail(data: MijiaScaleData): HealthMetricDetail {
             MetricRangeSegment("Tốt", Color(0xFF84CC16))
         ),
         analysisAndSuggestions = "Lượng nước cơ thể đang ở mức rất dồi dào và tối ưu. Uống đủ nước giúp thanh lọc độc tố, cải thiện tuần hoàn máu và giúp làn da căng khỏe.",
-        definitionAndMeaning = "Nước chiếm phần lớn trọng lượng cơ thể người, tham gia vào mọi phản ứng sinh hóa, vận chuyển chất dinh dưỡng và đào thải cặn bã chuyển hóa."
+        definitionAndMeaning = "Nước chiếm phần lớn trọng lượng cơ thể người, tham gia vào mọi phản ứng sinh hóa, vận chuyển chất dinh dưỡng và đào thải cặn bã chuyển hóa.",
+        diffFromPrevious = diffVal,
+        diffText = diffStr
     )
 }
 
-private fun buildEcwDetail(data: MijiaScaleData): HealthMetricDetail {
+private fun buildEcwDetail(data: MijiaScaleData, prev: ScaleWeightRecord? = null): HealthMetricDetail {
     val grading = if (data.extracellularWaterKg < 12.0) "Thấp" else if (data.extracellularWaterKg <= 16.0) "Tiêu chuẩn" else "Cao"
+    val (diffVal, diffStr) = computeMetricDiff(data.extracellularWaterKg, prev?.extracellularWaterKg, "L", 2)
     return HealthMetricDetail(
         title = "Nước ngoài tế bào",
         valueFormatted = String.format(Locale.US, "%.2f", data.extracellularWaterKg),
@@ -2310,12 +2412,15 @@ private fun buildEcwDetail(data: MijiaScaleData): HealthMetricDetail {
             MetricRangeSegment("Cao", Color(0xFFEF4444))
         ),
         analysisAndSuggestions = "Nước ngoài tế bào bao gồm huyết tương máu và dịch kẽ giữa các tế bào. Chỉ số ở mức tiêu chuẩn chứng tỏ bạn không bị tích nước hay phù nề.",
-        definitionAndMeaning = "Nước ngoài tế bào (ECW) là phần dịch nằm ngoài màng tế bào, chịu trách nhiệm vận chuyển oxy, dưỡng chất và hormone đến từng tế bào."
+        definitionAndMeaning = "Nước ngoài tế bào (ECW) là phần dịch nằm ngoài màng tế bào, chịu trách nhiệm vận chuyển oxy, dưỡng chất và hormone đến từng tế bào.",
+        diffFromPrevious = diffVal,
+        diffText = diffStr
     )
 }
 
-private fun buildIcwDetail(data: MijiaScaleData): HealthMetricDetail {
+private fun buildIcwDetail(data: MijiaScaleData, prev: ScaleWeightRecord? = null): HealthMetricDetail {
     val grading = if (data.intracellularWaterKg < 18.0) "Thấp" else if (data.intracellularWaterKg <= 25.0) "Tiêu chuẩn" else "Tốt"
+    val (diffVal, diffStr) = computeMetricDiff(data.intracellularWaterKg, prev?.intracellularWaterKg, "L", 2)
     return HealthMetricDetail(
         title = "Nước trong tế bào",
         valueFormatted = String.format(Locale.US, "%.2f", data.intracellularWaterKg),
@@ -2333,13 +2438,19 @@ private fun buildIcwDetail(data: MijiaScaleData): HealthMetricDetail {
             MetricRangeSegment("Tốt", Color(0xFF84CC16))
         ),
         analysisAndSuggestions = "Lượng nước trong tế bào đạt chuẩn cho thấy các tế bào cơ bắp và mô sống đang ngậm đủ nước và tràn đầy sức sống.",
-        definitionAndMeaning = "Nước trong tế bào (ICW) chiếm khoảng 2/3 tổng lượng nước cơ thể, là môi trường hòa tan các enzyme cho mọi hoạt động trao đổi chất."
+        definitionAndMeaning = "Nước trong tế bào (ICW) chiếm khoảng 2/3 tổng lượng nước cơ thể, là môi trường hòa tan các enzyme cho mọi hoạt động trao đổi chất.",
+        diffFromPrevious = diffVal,
+        diffText = diffStr
     )
 }
 
-private fun buildEcwTbwDetail(data: MijiaScaleData): HealthMetricDetail {
+private fun buildEcwTbwDetail(data: MijiaScaleData, prev: ScaleWeightRecord? = null): HealthMetricDetail {
     val ecwTbwVal = if (data.ecwTbwRatio > 1.0) data.ecwTbwRatio else data.ecwTbwRatio * 100.0
     val grading = if (ecwTbwVal <= 39.0) "Tiêu chuẩn" else "Cần chú ý"
+    val prevEcwTbw = if (prev != null && prev.ecwTbwRatio > 0.0) {
+        if (prev.ecwTbwRatio > 1.0) prev.ecwTbwRatio else prev.ecwTbwRatio * 100.0
+    } else null
+    val (diffVal, diffStr) = computeMetricDiff(ecwTbwVal, prevEcwTbw, "%", 1)
     return HealthMetricDetail(
         title = "Tỷ lệ ECW / TBW",
         valueFormatted = String.format(Locale.US, "%.1f", ecwTbwVal),
@@ -2361,12 +2472,15 @@ private fun buildEcwTbwDetail(data: MijiaScaleData): HealthMetricDetail {
         } else {
             "Tỷ lệ ECW/TBW hơi cao, có thể là dấu hiệu cơ thể đang giữ nước, ăn nhiều muối hoặc thiếu đạm."
         },
-        definitionAndMeaning = "Tỷ lệ ECW/TBW là tỷ lệ vàng trong y học để đánh giá hiện tượng phù nề và cân bằng dịch. Người bình thường khỏe mạnh dao động từ 36.0% đến 39.0%."
+        definitionAndMeaning = "Tỷ lệ ECW/TBW là tỷ lệ vàng trong y học để đánh giá hiện tượng phù nề và cân bằng dịch. Người bình thường khỏe mạnh dao động từ 36.0% đến 39.0%.",
+        diffFromPrevious = diffVal,
+        diffText = diffStr
     )
 }
 
-private fun buildBoneDetail(data: MijiaScaleData): HealthMetricDetail {
+private fun buildBoneDetail(data: MijiaScaleData, prev: ScaleWeightRecord? = null): HealthMetricDetail {
     val grading = if (data.boneMineralMassKg < 2.2) "Thấp" else if (data.boneMineralMassKg <= 3.2) "Tiêu chuẩn" else "Tốt"
+    val (diffVal, diffStr) = computeMetricDiff(data.boneMineralMassKg, prev?.boneMineralMassKg, "kg", 1)
     return HealthMetricDetail(
         title = "Khoáng chất xương",
         valueFormatted = String.format(Locale.US, "%.1f", data.boneMineralMassKg),
@@ -2384,12 +2498,15 @@ private fun buildBoneDetail(data: MijiaScaleData): HealthMetricDetail {
             MetricRangeSegment("Tốt", Color(0xFF84CC16))
         ),
         analysisAndSuggestions = "Khối lượng khoáng chất xương của bạn đạt chuẩn vững chắc. Hãy tiếp tục duy trì phơi nắng sớm và bổ sung canxi tự nhiên.",
-        definitionAndMeaning = "Khoáng chất xương phản ánh khối lượng canxi, phốt pho và các muối khoáng cấu thành khung xương, đóng vai trò ngăn ngừa loãng xương."
+        definitionAndMeaning = "Khoáng chất xương phản ánh khối lượng canxi, phốt pho và các muối khoáng cấu thành khung xương, đóng vai trò ngăn ngừa loãng xương.",
+        diffFromPrevious = diffVal,
+        diffText = diffStr
     )
 }
 
-private fun buildBmrDetail(data: MijiaScaleData): HealthMetricDetail {
+private fun buildBmrDetail(data: MijiaScaleData, prev: ScaleWeightRecord? = null): HealthMetricDetail {
     val grading = if (data.bmrKcal < 1200) "Thấp" else if (data.bmrKcal <= 1600) "Tiêu chuẩn" else "Tốt"
+    val (diffVal, diffStr) = computeMetricDiff(data.bmrKcal.toDouble(), prev?.bmrKcal?.toDouble(), "kcal", 0)
     return HealthMetricDetail(
         title = "Trao đổi chất (BMR)",
         valueFormatted = "${data.bmrKcal}",
@@ -2407,11 +2524,14 @@ private fun buildBmrDetail(data: MijiaScaleData): HealthMetricDetail {
             MetricRangeSegment("Tốt", Color(0xFF84CC16))
         ),
         analysisAndSuggestions = "Mức trao đổi chất cơ bản ${data.bmrKcal} kcal/ngày là lượng năng lượng tối thiểu cơ thể đốt cháy khi nghỉ ngơi hoàn toàn chỉ để duy trì nhịp tim, hô hấp và não bộ.",
-        definitionAndMeaning = "Tỷ lệ trao đổi chất cơ bản (Basal Metabolic Rate - BMR) là mức năng lượng tối thiểu cần thiết để duy trì sự sống ở trạng thái nghỉ."
+        definitionAndMeaning = "Tỷ lệ trao đổi chất cơ bản (Basal Metabolic Rate - BMR) là mức năng lượng tối thiểu cần thiết để duy trì sự sống ở trạng thái nghỉ.",
+        diffFromPrevious = diffVal,
+        diffText = diffStr
     )
 }
 
-private fun buildMetabolicAgeDetail(data: MijiaScaleData): HealthMetricDetail {
+private fun buildMetabolicAgeDetail(data: MijiaScaleData, prev: ScaleWeightRecord? = null): HealthMetricDetail {
+    val (diffVal, diffStr) = computeMetricDiff(data.metabolicAge.toDouble(), prev?.metabolicAge?.toDouble(), "tuổi", 0)
     return HealthMetricDetail(
         title = "Tuổi trao đổi chất",
         valueFormatted = "${data.metabolicAge}",
@@ -2425,13 +2545,16 @@ private fun buildMetabolicAgeDetail(data: MijiaScaleData): HealthMetricDetail {
         thresholdLabels = emptyList(),
         segments = emptyList(),
         analysisAndSuggestions = "Tuổi chuyển hóa của bạn là ${data.metabolicAge} tuổi. Tốc độ chuyển hóa năng lượng và thể trạng của bạn rất trẻ trung, dồi dào sinh lực.",
-        definitionAndMeaning = "Tuổi trao đổi chất (Metabolic Age) được tính toán dựa trên mức năng lượng trao đổi chất cơ bản (BMR) so với mức trung bình của từng nhóm tuổi trong quần thể. Chỉ số này phản ánh độ tươi trẻ thực sự của cơ thể từ góc độ sinh hóa."
+        definitionAndMeaning = "Tuổi trao đổi chất (Metabolic Age) được tính toán dựa trên mức năng lượng trao đổi chất cơ bản (BMR) so với mức trung bình của từng nhóm tuổi trong quần thể. Chỉ số này phản ánh độ tươi trẻ thực sự của cơ thể từ góc độ sinh hóa.",
+        diffFromPrevious = diffVal,
+        diffText = diffStr
     )
 }
 
-private fun buildVisceralFatDetail(data: MijiaScaleData): HealthMetricDetail {
+private fun buildVisceralFatDetail(data: MijiaScaleData, prev: ScaleWeightRecord? = null): HealthMetricDetail {
     val grading = if (data.visceralFatRating <= 4) "Tốt" else if (data.visceralFatRating <= 9) "Tiêu chuẩn" else "Cảnh báo"
     val gradingColor = if (data.visceralFatRating <= 9) SuccessGreen else ErrorRed
+    val (diffVal, diffStr) = computeMetricDiff(data.visceralFatRating.toDouble(), prev?.visceralFatRating?.toDouble(), "cấp", 0)
     return HealthMetricDetail(
         title = "Mỡ nội tạng",
         valueFormatted = "${data.visceralFatRating}",
@@ -2449,11 +2572,13 @@ private fun buildVisceralFatDetail(data: MijiaScaleData): HealthMetricDetail {
             MetricRangeSegment("Cảnh báo", Color(0xFFEF4444))
         ),
         analysisAndSuggestions = "Mỡ nội tạng cấp ${data.visceralFatRating} là mức an toàn tuyệt đối! Các cơ quan tim, gan, thận hoàn toàn không bị lớp mỡ xấu bao bọc chèn ép.",
-        definitionAndMeaning = "Mỡ nội tạng là lớp mỡ tích tụ sâu trong khoang bụng bao bọc nội tạng. Mỡ nội tạng dư thừa là thủ phạm gây cao huyết áp và gan nhiễm mỡ."
+        definitionAndMeaning = "Mỡ nội tạng là lớp mỡ tích tụ sâu trong khoang bụng bao bọc nội tạng. Mỡ nội tạng dư thừa là thủ phạm gây cao huyết áp và gan nhiễm mỡ.",
+        diffFromPrevious = diffVal,
+        diffText = diffStr
     )
 }
 
-private fun buildBmiDetail(data: MijiaScaleData): HealthMetricDetail {
+private fun buildBmiDetail(data: MijiaScaleData, prev: ScaleWeightRecord? = null): HealthMetricDetail {
     val grading = if (data.bmi < 18.5) "Thiếu cân" else if (data.bmi < 24.0) "Tiêu chuẩn" else "Thừa cân"
     val gradingColor = if (data.bmi < 18.5) EnergyAmber else if (data.bmi < 24.0) SuccessGreen else ErrorRed
     val advice = if (data.bmi < 18.5) {
@@ -2463,6 +2588,7 @@ private fun buildBmiDetail(data: MijiaScaleData): HealthMetricDetail {
     } else {
         "Chỉ số BMI hơi cao, nên kiểm soát lượng calo nạp vào hàng ngày và tăng cường vận động."
     }
+    val (diffVal, diffStr) = computeMetricDiff(data.bmi, prev?.bmi, "", 1)
     return HealthMetricDetail(
         title = "Chỉ số khối cơ thể (BMI)",
         valueFormatted = String.format(Locale.US, "%.1f", data.bmi),
@@ -2480,11 +2606,14 @@ private fun buildBmiDetail(data: MijiaScaleData): HealthMetricDetail {
             MetricRangeSegment("Thừa cân", Color(0xFFEF4444))
         ),
         analysisAndSuggestions = advice,
-        definitionAndMeaning = "Chỉ số BMI (Body Mass Index) là thước đo quốc tế phổ biến để đánh giá mức độ tương quan giữa cân nặng và chiều cao của người trưởng thành."
+        definitionAndMeaning = "Chỉ số BMI (Body Mass Index) là thước đo quốc tế phổ biến để đánh giá mức độ tương quan giữa cân nặng và chiều cao của người trưởng thành.",
+        diffFromPrevious = diffVal,
+        diffText = diffStr
     )
 }
 
-private fun buildFatFreeDetail(data: MijiaScaleData): HealthMetricDetail {
+private fun buildFatFreeDetail(data: MijiaScaleData, prev: ScaleWeightRecord? = null): HealthMetricDetail {
+    val (diffVal, diffStr) = computeMetricDiff(data.fatFreeBodyWeightKg, prev?.fatFreeBodyWeightKg, "kg", 1)
     return HealthMetricDetail(
         title = "Khối lượng nạc",
         valueFormatted = String.format(Locale.US, "%.1f", data.fatFreeBodyWeightKg),
@@ -2502,13 +2631,16 @@ private fun buildFatFreeDetail(data: MijiaScaleData): HealthMetricDetail {
             MetricRangeSegment("Tốt", Color(0xFF84CC16))
         ),
         analysisAndSuggestions = "Trọng lượng không mỡ của bạn đạt ${data.fatFreeBodyWeightKg} kg, bao gồm toàn bộ cơ bắp, xương, nước và các cơ quan không chứa mỡ.",
-        definitionAndMeaning = "Khối lượng nạc (Fat-Free Body Weight) là trọng lượng toàn bộ cơ thể sau khi đã trừ đi lượng mỡ."
+        definitionAndMeaning = "Khối lượng nạc (Fat-Free Body Weight) là trọng lượng toàn bộ cơ thể sau khi đã trừ đi lượng mỡ.",
+        diffFromPrevious = diffVal,
+        diffText = diffStr
     )
 }
 
-private fun buildHeartRateDetail(data: MijiaScaleData): HealthMetricDetail {
+private fun buildHeartRateDetail(data: MijiaScaleData, prev: ScaleWeightRecord? = null): HealthMetricDetail {
     val grading = if (data.heartRateBpm < 60) "Nhịp chậm" else if (data.heartRateBpm <= 100) "Bình thường" else "Nhịp nhanh"
     val gradingColor = if (data.heartRateBpm in 60..100) SuccessGreen else EnergyAmber
+    val (diffVal, diffStr) = computeMetricDiff(data.heartRateBpm.toDouble(), prev?.heartRateBpm?.toDouble(), "bpm", 0)
     return HealthMetricDetail(
         title = "Nhịp tim tĩnh",
         valueFormatted = "${data.heartRateBpm}",
@@ -2526,7 +2658,9 @@ private fun buildHeartRateDetail(data: MijiaScaleData): HealthMetricDetail {
             MetricRangeSegment("Nhịp nhanh", Color(0xFFEF4444))
         ),
         analysisAndSuggestions = "Nhịp tim lúc nghỉ ngơi ${data.heartRateBpm} bpm nằm trong dải bình thường của người trưởng thành khỏe mạnh.",
-        definitionAndMeaning = "Nhịp tim tĩnh là số lần tim co bóp trong một phút khi cơ thể ở trạng thái nghỉ ngơi hoàn toàn, là thước đo quan trọng cho sức khỏe tim mạch."
+        definitionAndMeaning = "Nhịp tim tĩnh là số lần tim co bóp trong một phút khi cơ thể ở trạng thái nghỉ ngơi hoàn toàn, là thước đo quan trọng cho sức khỏe tim mạch.",
+        diffFromPrevious = diffVal,
+        diffText = diffStr
     )
 }
 

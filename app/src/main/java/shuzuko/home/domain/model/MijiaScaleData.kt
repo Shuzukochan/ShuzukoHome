@@ -31,7 +31,7 @@ data class MijiaScaleData(
     val lastMeasuredTime: String = "",
     val weightStatus: String = "Thiếu cân",
     val weightStatusEn: String = "Under",
-    val weightChangeDiffKg: Double = 0.6,
+    val weightChangeDiffKg: Double = 0.0,
     val weightChangeDays: Int = 4,
     val bmi: Double = 18.3,
     val bodyFatPercentage: Double = 7.1,
