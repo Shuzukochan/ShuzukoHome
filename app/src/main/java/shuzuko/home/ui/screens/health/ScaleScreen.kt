@@ -559,6 +559,7 @@ fun ScaleScreen(
             // 5. Ba chỉ số nhanh tổng quan (100% Tiếng Việt, tương tác theo phiên đo)
             BiometricsQuickCards(
                 data = displayedData,
+                previousRecord = previousRecord,
                 onFatFreeClick = { selectedMetric = buildFatFreeDetail(displayedData, previousRecord) },
                 onMetabolicAgeClick = { selectedMetric = buildMetabolicAgeDetail(displayedData, previousRecord) },
                 onHeartRateClick = { selectedMetric = buildHeartRateDetail(displayedData, previousRecord) },
@@ -605,11 +606,16 @@ fun ScaleScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     val muscleGrading = if (displayedData.muscleMassKg < 44.9) "Thấp" else if (displayedData.muscleMassKg <= 56.7) "Tiêu chuẩn" else "Tốt"
+                    val muscleDiff = if (previousRecord != null && previousRecord.muscleMassKg > 0.0) {
+                        displayedData.muscleMassKg - previousRecord.muscleMassKg
+                    } else null
                     SensorMetricCard(
                         title = "Khối lượng cơ",
                         value = "${displayedData.muscleMassKg}",
                         unit = "kg",
                         status = muscleGrading,
+                        diff = muscleDiff,
+                        diffDecimals = 1,
                         icon = Icons.Rounded.FitnessCenter,
                         iconColor = ElectricBlue,
                         onClick = { selectedMetric = buildMuscleDetail(displayedData, previousRecord) },
@@ -617,11 +623,16 @@ fun ScaleScreen(
                     )
 
                     val skeletalGrading = if (displayedData.skeletalMuscleMassKg < 24.0) "Thấp" else if (displayedData.skeletalMuscleMassKg <= 32.0) "Tiêu chuẩn" else "Tốt"
+                    val skeletalDiff = if (previousRecord != null && previousRecord.skeletalMuscleMassKg > 0.0) {
+                        displayedData.skeletalMuscleMassKg - previousRecord.skeletalMuscleMassKg
+                    } else null
                     SensorMetricCard(
                         title = "Khối lượng cơ xương",
                         value = "${displayedData.skeletalMuscleMassKg}",
                         unit = "kg",
                         status = skeletalGrading,
+                        diff = skeletalDiff,
+                        diffDecimals = 1,
                         icon = Icons.Rounded.Accessibility,
                         iconColor = CyanNeon,
                         onClick = { selectedMetric = buildSkeletalMuscleDetail(displayedData, previousRecord) },
@@ -634,11 +645,16 @@ fun ScaleScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     val cellGrading = if (displayedData.bodyCellMassKg < 28.0) "Thấp" else if (displayedData.bodyCellMassKg <= 36.0) "Tiêu chuẩn" else "Tốt"
+                    val cellDiff = if (previousRecord != null && previousRecord.bodyCellMassKg > 0.0) {
+                        displayedData.bodyCellMassKg - previousRecord.bodyCellMassKg
+                    } else null
                     SensorMetricCard(
                         title = "Khối lượng tế bào",
                         value = String.format(Locale.US, "%.2f", displayedData.bodyCellMassKg),
                         unit = "kg",
                         status = cellGrading,
+                        diff = cellDiff,
+                        diffDecimals = 2,
                         icon = Icons.Rounded.Grain,
                         iconColor = Color(0xFF10B981),
                         onClick = { selectedMetric = buildBodyCellDetail(displayedData, previousRecord) },
@@ -646,11 +662,17 @@ fun ScaleScreen(
                     )
 
                     val proteinGrading = if (displayedData.proteinPercentage < 16.0) "Thấp" else if (displayedData.proteinPercentage <= 20.0) "Tiêu chuẩn" else "Tốt"
+                    val proteinDiff = if (previousRecord != null && previousRecord.proteinPercentage > 0.0) {
+                        displayedData.proteinPercentage - previousRecord.proteinPercentage
+                    } else null
                     SensorMetricCard(
                         title = "Tỷ lệ đạm (Protein)",
                         value = "${displayedData.proteinPercentage}",
                         unit = "%",
                         status = proteinGrading,
+                        diff = proteinDiff,
+                        diffDecimals = 1,
+                        diffSuffix = "%",
                         icon = Icons.Rounded.Restaurant,
                         iconColor = Color(0xFF8B5CF6),
                         onClick = { selectedMetric = buildProteinDetail(displayedData, previousRecord) },
@@ -678,11 +700,17 @@ fun ScaleScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     val waterGrading = if (displayedData.bodyWaterPercentage < 55.0) "Thấp" else if (displayedData.bodyWaterPercentage <= 65.0) "Tiêu chuẩn" else "Tốt"
+                    val waterDiff = if (previousRecord != null && previousRecord.bodyWaterPercentage > 0.0) {
+                        displayedData.bodyWaterPercentage - previousRecord.bodyWaterPercentage
+                    } else null
                     SensorMetricCard(
                         title = "Nước toàn cơ thể",
                         value = "${displayedData.bodyWaterPercentage}",
                         unit = "%",
                         status = waterGrading,
+                        diff = waterDiff,
+                        diffDecimals = 1,
+                        diffSuffix = "%",
                         icon = Icons.Rounded.WaterDrop,
                         iconColor = CyanNeon,
                         onClick = { selectedMetric = buildWaterDetail(displayedData, previousRecord) },
@@ -690,11 +718,16 @@ fun ScaleScreen(
                     )
 
                     val boneGrading = if (displayedData.boneMineralMassKg < 2.2) "Thấp" else if (displayedData.boneMineralMassKg <= 3.2) "Tiêu chuẩn" else "Tốt"
+                    val boneDiff = if (previousRecord != null && previousRecord.boneMineralMassKg > 0.0) {
+                        displayedData.boneMineralMassKg - previousRecord.boneMineralMassKg
+                    } else null
                     SensorMetricCard(
                         title = "Khoáng chất xương",
                         value = "${displayedData.boneMineralMassKg}",
                         unit = "kg",
                         status = boneGrading,
+                        diff = boneDiff,
+                        diffDecimals = 1,
                         icon = Icons.Rounded.Shield,
                         iconColor = SuccessGreen,
                         onClick = { selectedMetric = buildBoneDetail(displayedData, previousRecord) },
@@ -707,11 +740,16 @@ fun ScaleScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     val ecwGrading = if (displayedData.extracellularWaterKg < 12.0) "Thấp" else if (displayedData.extracellularWaterKg <= 16.0) "Tiêu chuẩn" else "Cao"
+                    val ecwDiff = if (previousRecord != null && previousRecord.extracellularWaterKg > 0.0) {
+                        displayedData.extracellularWaterKg - previousRecord.extracellularWaterKg
+                    } else null
                     SensorMetricCard(
                         title = "Nước ngoài tế bào",
                         value = String.format(Locale.US, "%.2f", displayedData.extracellularWaterKg),
                         unit = "L",
                         status = ecwGrading,
+                        diff = ecwDiff,
+                        diffDecimals = 2,
                         icon = Icons.Rounded.Opacity,
                         iconColor = CyanAccent,
                         onClick = { selectedMetric = buildEcwDetail(displayedData, previousRecord) },
@@ -719,11 +757,16 @@ fun ScaleScreen(
                     )
 
                     val icwGrading = if (displayedData.intracellularWaterKg < 18.0) "Thấp" else if (displayedData.intracellularWaterKg <= 25.0) "Tiêu chuẩn" else "Tốt"
+                    val icwDiff = if (previousRecord != null && previousRecord.intracellularWaterKg > 0.0) {
+                        displayedData.intracellularWaterKg - previousRecord.intracellularWaterKg
+                    } else null
                     SensorMetricCard(
                         title = "Nước trong tế bào",
                         value = String.format(Locale.US, "%.2f", displayedData.intracellularWaterKg),
                         unit = "L",
                         status = icwGrading,
+                        diff = icwDiff,
+                        diffDecimals = 2,
                         icon = Icons.Rounded.WaterDrop,
                         iconColor = ElectricBlue,
                         onClick = { selectedMetric = buildIcwDetail(displayedData, previousRecord) },
@@ -732,12 +775,19 @@ fun ScaleScreen(
                 }
 
                 val ecwTbwVal = if (displayedData.ecwTbwRatio > 1.0) displayedData.ecwTbwRatio else displayedData.ecwTbwRatio * 100.0
+                val prevEcwTbw = if (previousRecord != null && previousRecord.ecwTbwRatio > 0.0) {
+                    if (previousRecord.ecwTbwRatio > 1.0) previousRecord.ecwTbwRatio else previousRecord.ecwTbwRatio * 100.0
+                } else null
+                val ecwTbwDiff = if (prevEcwTbw != null) ecwTbwVal - prevEcwTbw else null
                 val ecwTbwGrading = if (ecwTbwVal <= 39.0) "Tiêu chuẩn" else "Cần chú ý"
                 SensorMetricCard(
                     title = "Tỷ lệ ECW / TBW",
                     value = String.format(Locale.US, "%.1f", ecwTbwVal),
                     unit = "%",
                     status = ecwTbwGrading,
+                    diff = ecwTbwDiff,
+                    diffDecimals = 1,
+                    diffSuffix = "%",
                     icon = Icons.Rounded.Speed,
                     iconColor = if (ecwTbwVal <= 39.0) SuccessGreen else EnergyAmber,
                     onClick = { selectedMetric = buildEcwTbwDetail(displayedData, previousRecord) },
@@ -763,11 +813,16 @@ fun ScaleScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 val bmrGrading = if (displayedData.bmrKcal < 1200) "Thấp" else if (displayedData.bmrKcal <= 1600) "Tiêu chuẩn" else "Tốt"
+                val bmrDiff = if (previousRecord != null && previousRecord.bmrKcal > 0) {
+                    (displayedData.bmrKcal - previousRecord.bmrKcal).toDouble()
+                } else null
                 SensorMetricCard(
                     title = "Trao đổi chất (BMR)",
                     value = "${displayedData.bmrKcal}",
                     unit = "kcal",
                     status = bmrGrading,
+                    diff = bmrDiff,
+                    diffDecimals = 0,
                     icon = Icons.Rounded.LocalFireDepartment,
                     iconColor = Color(0xFFFF5252),
                     onClick = { selectedMetric = buildBmrDetail(displayedData, previousRecord) },
@@ -775,11 +830,16 @@ fun ScaleScreen(
                 )
 
                 val visceralGrading = if (displayedData.visceralFatRating <= 4) "Tốt" else if (displayedData.visceralFatRating <= 9) "Tiêu chuẩn" else "Cảnh báo"
+                val visceralDiff = if (previousRecord != null && previousRecord.visceralFatRating > 0) {
+                    (displayedData.visceralFatRating - previousRecord.visceralFatRating).toDouble()
+                } else null
                 SensorMetricCard(
                     title = "Mỡ nội tạng",
                     value = "${displayedData.visceralFatRating}",
                     unit = "cấp",
                     status = visceralGrading,
+                    diff = visceralDiff,
+                    diffDecimals = 0,
                     icon = Icons.Rounded.Shield,
                     iconColor = if (displayedData.visceralFatRating <= 9) SuccessGreen else EnergyAmber,
                     onClick = { selectedMetric = buildVisceralFatDetail(displayedData, previousRecord) },
@@ -1372,6 +1432,7 @@ private fun BodyScoreCard(
 @Composable
 private fun BiometricsQuickCards(
     data: MijiaScaleData,
+    previousRecord: ScaleWeightRecord? = null,
     onFatFreeClick: () -> Unit = {},
     onMetabolicAgeClick: () -> Unit = {},
     onHeartRateClick: () -> Unit = {},
@@ -1387,6 +1448,11 @@ private fun BiometricsQuickCards(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // Thẻ 1: Khối lượng nạc
+        val fatFreeDiff = if (previousRecord != null && previousRecord.fatFreeBodyWeightKg > 0.0) {
+            val rawDiff = data.fatFreeBodyWeightKg - previousRecord.fatFreeBodyWeightKg
+            Math.round(rawDiff * 10.0) / 10.0
+        } else null
+
         Card(
             modifier = Modifier
                 .weight(1f)
@@ -1410,6 +1476,19 @@ private fun BiometricsQuickCards(
                         color = textSecondary,
                         modifier = Modifier.padding(bottom = 2.dp)
                     )
+                    if (fatFreeDiff != null && Math.abs(fatFreeDiff) >= 0.05) {
+                        val isIncrease = fatFreeDiff > 0.0
+                        val arrow = if (isIncrease) "↑" else "↓"
+                        val diffColor = if (isIncrease) Color(0xFFFF6E00) else CyanNeon
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                            text = "$arrow${String.format(Locale.US, "%.1f", Math.abs(fatFreeDiff))}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = diffColor,
+                            modifier = Modifier.padding(bottom = 2.dp)
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
@@ -1429,6 +1508,10 @@ private fun BiometricsQuickCards(
         }
 
         // Thẻ 2: Tuổi trao đổi chất (Đã bỏ chữ "Sinh trắc", thay bằng đánh giá phù hợp)
+        val metabolicAgeDiff = if (previousRecord != null && previousRecord.metabolicAge > 0) {
+            data.metabolicAge - previousRecord.metabolicAge
+        } else null
+
         Card(
             modifier = Modifier
                 .weight(1f)
@@ -1452,6 +1535,19 @@ private fun BiometricsQuickCards(
                         color = textSecondary,
                         modifier = Modifier.padding(bottom = 2.dp)
                     )
+                    if (metabolicAgeDiff != null && metabolicAgeDiff != 0) {
+                        val isIncrease = metabolicAgeDiff > 0
+                        val arrow = if (isIncrease) "↑" else "↓"
+                        val diffColor = if (isIncrease) Color(0xFFFF6E00) else CyanNeon
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                            text = "$arrow${Math.abs(metabolicAgeDiff)}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = diffColor,
+                            modifier = Modifier.padding(bottom = 2.dp)
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
@@ -1471,6 +1567,10 @@ private fun BiometricsQuickCards(
         }
 
         // Thẻ 3: Nhịp tim tĩnh
+        val heartRateDiff = if (previousRecord != null && previousRecord.heartRateBpm > 0) {
+            data.heartRateBpm - previousRecord.heartRateBpm
+        } else null
+
         Card(
             modifier = Modifier
                 .weight(1f)
@@ -1494,6 +1594,19 @@ private fun BiometricsQuickCards(
                         color = textSecondary,
                         modifier = Modifier.padding(bottom = 2.dp)
                     )
+                    if (heartRateDiff != null && heartRateDiff != 0) {
+                        val isIncrease = heartRateDiff > 0
+                        val arrow = if (isIncrease) "↑" else "↓"
+                        val diffColor = if (isIncrease) Color(0xFFFF6E00) else CyanNeon
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                            text = "$arrow${Math.abs(heartRateDiff)}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = diffColor,
+                            modifier = Modifier.padding(bottom = 2.dp)
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
@@ -1984,6 +2097,9 @@ private fun SensorMetricCard(
     value: String,
     unit: String,
     status: String? = null,
+    diff: Double? = null,
+    diffDecimals: Int = 1,
+    diffSuffix: String = "",
     icon: ImageVector,
     iconColor: Color,
     onClick: () -> Unit = {},
@@ -2064,7 +2180,8 @@ private fun SensorMetricCard(
                     color = textPrimary
                 )
                 if (unit.isNotBlank()) {
-                    Spacer(modifier = Modifier.width(3.dp))
+                    val unitSpacer = if (unit == "%") 1.dp else 3.dp
+                    Spacer(modifier = Modifier.width(unitSpacer))
                     Text(
                         text = unit,
                         fontSize = 12.sp,
@@ -2072,6 +2189,30 @@ private fun SensorMetricCard(
                         color = textSecondary,
                         modifier = Modifier.padding(bottom = 2.dp)
                     )
+                }
+
+                if (diff != null) {
+                    val factor = Math.pow(10.0, diffDecimals.toDouble())
+                    val roundedDiff = Math.round(diff * factor) / factor
+                    val threshold = 0.5 / factor
+                    if (Math.abs(roundedDiff) >= threshold) {
+                        val isIncrease = roundedDiff > 0.0
+                        val arrow = if (isIncrease) "↑" else "↓"
+                        val diffColor = if (isIncrease) Color(0xFFFF6E00) else CyanNeon
+                        val formatted = if (diffDecimals == 0) {
+                            "${Math.abs(roundedDiff.toInt())}"
+                        } else {
+                            String.format(Locale.US, "%.${diffDecimals}f", Math.abs(roundedDiff))
+                        }
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "$arrow$formatted$diffSuffix",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = diffColor,
+                            modifier = Modifier.padding(bottom = 2.dp)
+                        )
+                    }
                 }
             }
         }
