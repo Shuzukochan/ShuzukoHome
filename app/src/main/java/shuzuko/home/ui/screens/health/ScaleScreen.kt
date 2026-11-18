@@ -214,7 +214,8 @@ fun ScaleScreen(
                 data
             } else {
                 val rec = data.trendHistory[selIdx]
-                val calcBmi = if (rec.bmi > 0.0) rec.bmi else Math.round((rec.weightKg / (1.69 * 1.69)) * 10.0) / 10.0
+                val rawBmi = if (rec.bmi > 0.0) rec.bmi else (rec.weightKg / (1.69 * 1.69))
+                val calcBmi = Math.round(rawBmi * 10.0) / 10.0
                 val stdWeight = if (data.standardWeightKg > 0.0) data.standardWeightKg else 62.3
                 val weightDiff = Math.round((stdWeight - rec.weightKg) * 10.0) / 10.0
                 val status = if (calcBmi < 18.5) "Thiếu cân" else if (calcBmi < 24.0) "Bình thường" else "Thừa cân"
@@ -226,26 +227,26 @@ fun ScaleScreen(
                 )
 
                 data.copy(
-                    weightKg = rec.weightKg,
+                    weightKg = Math.round(rec.weightKg * 10.0) / 10.0,
                     lastMeasuredTime = if (rec.fullTime.isNotBlank()) rec.fullTime else "${rec.dateLabel}/2026 08:00",
                     weightStatus = status,
                     weightStatusEn = statusEn,
                     bmi = calcBmi,
-                    bodyFatPercentage = if (rec.bodyFatPercentage > 0.0) rec.bodyFatPercentage else data.bodyFatPercentage,
-                    muscleMassKg = if (rec.muscleMassKg > 0.0) rec.muscleMassKg else data.muscleMassKg,
+                    bodyFatPercentage = Math.round((if (rec.bodyFatPercentage > 0.0) rec.bodyFatPercentage else data.bodyFatPercentage) * 10.0) / 10.0,
+                    muscleMassKg = Math.round((if (rec.muscleMassKg > 0.0) rec.muscleMassKg else data.muscleMassKg) * 10.0) / 10.0,
                     bodyScore = if (rec.bodyScore > 0) rec.bodyScore else data.bodyScore,
-                    bodyWaterPercentage = if (rec.bodyWaterPercentage > 0.0) rec.bodyWaterPercentage else data.bodyWaterPercentage,
+                    bodyWaterPercentage = Math.round((if (rec.bodyWaterPercentage > 0.0) rec.bodyWaterPercentage else data.bodyWaterPercentage) * 10.0) / 10.0,
                     visceralFatRating = if (rec.visceralFatRating > 0) rec.visceralFatRating else data.visceralFatRating,
                     metabolicAge = if (rec.metabolicAge > 0) rec.metabolicAge else data.metabolicAge,
-                    skeletalMuscleMassKg = if (rec.skeletalMuscleMassKg > 0.0) rec.skeletalMuscleMassKg else data.skeletalMuscleMassKg,
-                    bodyCellMassKg = if (rec.bodyCellMassKg > 0.0) rec.bodyCellMassKg else data.bodyCellMassKg,
-                    boneMineralMassKg = if (rec.boneMineralMassKg > 0.0) rec.boneMineralMassKg else data.boneMineralMassKg,
-                    proteinPercentage = if (rec.proteinPercentage > 0.0) rec.proteinPercentage else data.proteinPercentage,
-                    fatFreeBodyWeightKg = if (rec.fatFreeBodyWeightKg > 0.0) rec.fatFreeBodyWeightKg else data.fatFreeBodyWeightKg,
+                    skeletalMuscleMassKg = Math.round((if (rec.skeletalMuscleMassKg > 0.0) rec.skeletalMuscleMassKg else data.skeletalMuscleMassKg) * 10.0) / 10.0,
+                    bodyCellMassKg = Math.round((if (rec.bodyCellMassKg > 0.0) rec.bodyCellMassKg else data.bodyCellMassKg) * 100.0) / 100.0,
+                    boneMineralMassKg = Math.round((if (rec.boneMineralMassKg > 0.0) rec.boneMineralMassKg else data.boneMineralMassKg) * 10.0) / 10.0,
+                    proteinPercentage = Math.round((if (rec.proteinPercentage > 0.0) rec.proteinPercentage else data.proteinPercentage) * 10.0) / 10.0,
+                    fatFreeBodyWeightKg = Math.round((if (rec.fatFreeBodyWeightKg > 0.0) rec.fatFreeBodyWeightKg else data.fatFreeBodyWeightKg) * 10.0) / 10.0,
                     heartRateBpm = if (rec.heartRateBpm > 0) rec.heartRateBpm else data.heartRateBpm,
                     ecwTbwRatio = if (rec.ecwTbwRatio > 0.0) rec.ecwTbwRatio else data.ecwTbwRatio,
-                    extracellularWaterKg = if (rec.extracellularWaterKg > 0.0) rec.extracellularWaterKg else data.extracellularWaterKg,
-                    intracellularWaterKg = if (rec.intracellularWaterKg > 0.0) rec.intracellularWaterKg else data.intracellularWaterKg,
+                    extracellularWaterKg = Math.round((if (rec.extracellularWaterKg > 0.0) rec.extracellularWaterKg else data.extracellularWaterKg) * 100.0) / 100.0,
+                    intracellularWaterKg = Math.round((if (rec.intracellularWaterKg > 0.0) rec.intracellularWaterKg else data.intracellularWaterKg) * 100.0) / 100.0,
                     bodyAgeYears = if (rec.metabolicAge > 0) rec.metabolicAge else data.bodyAgeYears,
                     bmrKcal = if (rec.bmrKcal > 0) rec.bmrKcal else data.bmrKcal,
                     bodyType = normType,
@@ -611,7 +612,7 @@ fun ScaleScreen(
                     } else null
                     SensorMetricCard(
                         title = "Khối lượng cơ",
-                        value = "${displayedData.muscleMassKg}",
+                        value = String.format(Locale.US, "%.1f", displayedData.muscleMassKg),
                         unit = "kg",
                         status = muscleGrading,
                         diff = muscleDiff,
@@ -628,7 +629,7 @@ fun ScaleScreen(
                     } else null
                     SensorMetricCard(
                         title = "Khối lượng cơ xương",
-                        value = "${displayedData.skeletalMuscleMassKg}",
+                        value = String.format(Locale.US, "%.1f", displayedData.skeletalMuscleMassKg),
                         unit = "kg",
                         status = skeletalGrading,
                         diff = skeletalDiff,
@@ -667,7 +668,7 @@ fun ScaleScreen(
                     } else null
                     SensorMetricCard(
                         title = "Tỷ lệ đạm (Protein)",
-                        value = "${displayedData.proteinPercentage}",
+                        value = String.format(Locale.US, "%.1f", displayedData.proteinPercentage),
                         unit = "%",
                         status = proteinGrading,
                         diff = proteinDiff,
@@ -705,7 +706,7 @@ fun ScaleScreen(
                     } else null
                     SensorMetricCard(
                         title = "Nước toàn cơ thể",
-                        value = "${displayedData.bodyWaterPercentage}",
+                        value = String.format(Locale.US, "%.1f", displayedData.bodyWaterPercentage),
                         unit = "%",
                         status = waterGrading,
                         diff = waterDiff,
@@ -723,7 +724,7 @@ fun ScaleScreen(
                     } else null
                     SensorMetricCard(
                         title = "Khoáng chất xương",
-                        value = "${displayedData.boneMineralMassKg}",
+                        value = String.format(Locale.US, "%.1f", displayedData.boneMineralMassKg),
                         unit = "kg",
                         status = boneGrading,
                         diff = boneDiff,
@@ -1291,7 +1292,7 @@ private fun BodyScoreCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "${data.bmi}",
+                            text = String.format(Locale.US, "%.1f", data.bmi),
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
                             color = textPrimary
@@ -1366,7 +1367,7 @@ private fun BodyScoreCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "${data.bodyFatPercentage}%",
+                            text = "${String.format(Locale.US, "%.1f", data.bodyFatPercentage)}%",
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
                             color = textPrimary
@@ -1464,7 +1465,7 @@ private fun BiometricsQuickCards(
             Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp)) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
-                        text = "${data.fatFreeBodyWeightKg}",
+                        text = String.format(Locale.US, "%.1f", data.fatFreeBodyWeightKg),
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = textPrimary
@@ -2009,17 +2010,19 @@ private fun WeightSuggestionsCard(
             Spacer(modifier = Modifier.height(16.dp))
 
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                val stdFormatted = String.format(Locale.US, "%.1f", data.standardWeightKg)
                 WeightSuggestionRow(
                     icon = Icons.Rounded.MonitorWeight,
                     label = "Cân nặng tiêu chuẩn:",
-                    value = "${data.standardWeightKg} kg"
+                    value = "$stdFormatted kg"
                 )
 
-                val weightDiffSign = if (data.weightControlKg >= 0) "+" else ""
+                val weightDiffSign = if (data.weightControlKg >= 0) "+" else "-"
+                val weightDiffVal = String.format(Locale.US, "%.1f", Math.abs(data.weightControlKg))
                 WeightSuggestionRow(
                     icon = Icons.Rounded.ArrowUpward,
                     label = "Kiểm soát cân nặng:",
-                    value = "$weightDiffSign${data.weightControlKg} kg"
+                    value = "$weightDiffSign$weightDiffVal kg"
                 )
 
                 WeightSuggestionRow(
@@ -2028,11 +2031,12 @@ private fun WeightSuggestionsCard(
                     value = data.fatControl
                 )
 
-                val muscleDiffSign = if (data.muscleControlKg >= 0) "+" else ""
+                val muscleDiffSign = if (data.muscleControlKg >= 0) "+" else "-"
+                val muscleDiffVal = String.format(Locale.US, "%.1f", Math.abs(data.muscleControlKg))
                 WeightSuggestionRow(
                     icon = Icons.Rounded.FitnessCenter,
                     label = "Kiểm soát cơ bắp:",
-                    value = "$muscleDiffSign${data.muscleControlKg} kg"
+                    value = "$muscleDiffSign$muscleDiffVal kg"
                 )
             }
         }
@@ -2722,8 +2726,9 @@ private fun buildVisceralFatDetail(data: MijiaScaleData, prev: ScaleWeightRecord
 private fun buildBmiDetail(data: MijiaScaleData, prev: ScaleWeightRecord? = null): HealthMetricDetail {
     val grading = if (data.bmi < 18.5) "Thiếu cân" else if (data.bmi < 24.0) "Tiêu chuẩn" else "Thừa cân"
     val gradingColor = if (data.bmi < 18.5) EnergyAmber else if (data.bmi < 24.0) SuccessGreen else ErrorRed
+    val bmiFormatted = String.format(Locale.US, "%.1f", data.bmi)
     val advice = if (data.bmi < 18.5) {
-        "Chỉ số BMI của bạn là ${data.bmi}, xếp vào nhóm thể trạng gầy/thiếu cân. Nên ăn đủ bữa, bổ sung calo và protein để đưa cân nặng về mức an toàn."
+        "Chỉ số BMI của bạn là $bmiFormatted, xếp vào nhóm thể trạng gầy/thiếu cân. Nên ăn đủ bữa, bổ sung calo và protein để đưa cân nặng về mức an toàn."
     } else if (data.bmi < 24.0) {
         "Chỉ số BMI đạt chuẩn hoàn hảo. Vóc dáng cân đối và thể trạng rất tốt."
     } else {
@@ -2771,7 +2776,7 @@ private fun buildFatFreeDetail(data: MijiaScaleData, prev: ScaleWeightRecord? = 
             MetricRangeSegment("Tiêu chuẩn", Color(0xFF10B981)),
             MetricRangeSegment("Tốt", Color(0xFF84CC16))
         ),
-        analysisAndSuggestions = "Trọng lượng không mỡ của bạn đạt ${data.fatFreeBodyWeightKg} kg, bao gồm toàn bộ cơ bắp, xương, nước và các cơ quan không chứa mỡ.",
+        analysisAndSuggestions = "Trọng lượng không mỡ của bạn đạt ${String.format(Locale.US, "%.1f", data.fatFreeBodyWeightKg)} kg, bao gồm toàn bộ cơ bắp, xương, nước và các cơ quan không chứa mỡ.",
         definitionAndMeaning = "Khối lượng nạc (Fat-Free Body Weight) là trọng lượng toàn bộ cơ thể sau khi đã trừ đi lượng mỡ.",
         diffFromPrevious = diffVal,
         diffText = diffStr
@@ -2960,7 +2965,7 @@ private fun WeightHistoryBottomSheet(
                             ) {
                                 Row(verticalAlignment = Alignment.Bottom) {
                                     Text(
-                                        text = "${rec.weightKg}",
+                                        text = String.format(Locale.US, "%.1f", rec.weightKg),
                                         fontSize = 24.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = textPrimary
@@ -2998,15 +3003,15 @@ private fun WeightHistoryBottomSheet(
                             ) {
                                 Column {
                                     Text(text = "BMI", fontSize = 10.sp, color = textSecondary)
-                                    Text(text = "${rec.bmi}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = textPrimary)
+                                    Text(text = String.format(Locale.US, "%.1f", rec.bmi), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = textPrimary)
                                 }
                                 Column {
                                     Text(text = "Mỡ", fontSize = 10.sp, color = textSecondary)
-                                    Text(text = "${rec.bodyFatPercentage}%", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = textPrimary)
+                                    Text(text = "${String.format(Locale.US, "%.1f", rec.bodyFatPercentage)}%", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = textPrimary)
                                 }
                                 Column {
                                     Text(text = "Cơ", fontSize = 10.sp, color = textSecondary)
-                                    Text(text = "${rec.muscleMassKg}kg", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = textPrimary)
+                                    Text(text = "${String.format(Locale.US, "%.1f", rec.muscleMassKg)}kg", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = textPrimary)
                                 }
                                 Column {
                                     Text(text = "BMR", fontSize = 10.sp, color = textSecondary)

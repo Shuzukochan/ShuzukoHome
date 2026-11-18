@@ -1652,17 +1652,20 @@ class HomeAssistantRepositoryImpl(
         val finalTime = timestampStr ?: current.lastMeasuredTime
 
         val heightM = 1.69
-        val calcBmi = bmiFromHa ?: (Math.round((finalWeight / (heightM * heightM)) * 10.0) / 10.0)
-        val finalFatPct = bodyFat ?: current.bodyFatPercentage
-        val finalMuscleKg = muscle ?: current.muscleMassKg
-        val finalSkeletalMuscleKg = skeletalMuscle ?: current.skeletalMuscleMassKg
-        val finalBodyCellMassKg = bodyCellMass ?: current.bodyCellMassKg
-        val finalWaterPct = water ?: current.bodyWaterPercentage
-        val finalExtracellularWaterKg = extracellularWater ?: current.extracellularWaterKg
-        val finalIntracellularWaterKg = intracellularWater ?: current.intracellularWaterKg
-        val finalEcwTbwRatio = ecwTbwRatio ?: current.ecwTbwRatio
-        val finalProteinPct = protein ?: current.proteinPercentage
-        val finalBoneKg = bone ?: current.boneMineralMassKg
+        val rawBmi = bmiFromHa ?: (finalWeight / (heightM * heightM))
+        val calcBmi = Math.round(rawBmi * 10.0) / 10.0
+        val finalFatPct = Math.round((bodyFat ?: current.bodyFatPercentage) * 10.0) / 10.0
+        val finalMuscleKg = Math.round((muscle ?: current.muscleMassKg) * 10.0) / 10.0
+        val finalSkeletalMuscleKg = Math.round((skeletalMuscle ?: current.skeletalMuscleMassKg) * 10.0) / 10.0
+        val finalBodyCellMassKg = Math.round((bodyCellMass ?: current.bodyCellMassKg) * 100.0) / 100.0
+        val finalWaterPct = Math.round((water ?: current.bodyWaterPercentage) * 10.0) / 10.0
+        val finalExtracellularWaterKg = Math.round((extracellularWater ?: current.extracellularWaterKg) * 100.0) / 100.0
+        val finalIntracellularWaterKg = Math.round((intracellularWater ?: current.intracellularWaterKg) * 100.0) / 100.0
+        val finalEcwTbwRatio = if (ecwTbwRatio != null) {
+            if (ecwTbwRatio > 1.0) Math.round(ecwTbwRatio * 10.0) / 10.0 else Math.round(ecwTbwRatio * 1000.0) / 10.0
+        } else current.ecwTbwRatio
+        val finalProteinPct = Math.round((protein ?: current.proteinPercentage) * 10.0) / 10.0
+        val finalBoneKg = Math.round((bone ?: current.boneMineralMassKg) * 10.0) / 10.0
         val finalVisceral = visceral ?: current.visceralFatRating
         val finalHeartRate = heartRate ?: current.heartRateBpm
         val finalImpedance = impedance ?: current.impedance
@@ -1689,7 +1692,7 @@ class HomeAssistantRepositoryImpl(
             "Chỉ số cơ thể cho thấy bạn đang thừa cân. Khuyến nghị tăng cường hoạt động thể chất và điều chỉnh chế độ ăn giảm bớt đường, tinh bột và dầu mỡ."
         }
 
-        val finalFatFreeKg = fatFreeFromHa ?: (Math.round((finalWeight * (1.0 - (finalFatPct / 100.0))) * 10.0) / 10.0)
+        val finalFatFreeKg = Math.round((fatFreeFromHa ?: (finalWeight * (1.0 - (finalFatPct / 100.0)))) * 10.0) / 10.0
 
         val status = if (calcBmi < 18.5) "Thiếu cân" else if (calcBmi < 24.0) "Bình thường" else "Thừa cân"
         val statusEn = if (calcBmi < 18.5) "Under" else if (calcBmi < 24.0) "Standard" else "Overweight"
@@ -1707,20 +1710,20 @@ class HomeAssistantRepositoryImpl(
             fullTime = finalTime,
             bmi = calcBmi,
             bodyFatPercentage = finalFatPct,
-            muscleMassKg = Math.round(finalMuscleKg * 10.0) / 10.0,
+            muscleMassKg = finalMuscleKg,
             bodyScore = finalBodyScore,
             bodyWaterPercentage = finalWaterPct,
             visceralFatRating = finalVisceral,
             metabolicAge = finalMetabolicAge,
-            skeletalMuscleMassKg = Math.round(finalSkeletalMuscleKg * 10.0) / 10.0,
-            bodyCellMassKg = Math.round(finalBodyCellMassKg * 100.0) / 100.0,
+            skeletalMuscleMassKg = finalSkeletalMuscleKg,
+            bodyCellMassKg = finalBodyCellMassKg,
             boneMineralMassKg = finalBoneKg,
             proteinPercentage = finalProteinPct,
             fatFreeBodyWeightKg = finalFatFreeKg,
             heartRateBpm = finalHeartRate,
-            ecwTbwRatio = if (finalEcwTbwRatio > 1.0) Math.round(finalEcwTbwRatio * 10.0) / 10.0 else Math.round(finalEcwTbwRatio * 1000.0) / 10.0,
-            extracellularWaterKg = Math.round(finalExtracellularWaterKg * 100.0) / 100.0,
-            intracellularWaterKg = Math.round(finalIntracellularWaterKg * 100.0) / 100.0,
+            ecwTbwRatio = finalEcwTbwRatio,
+            extracellularWaterKg = finalExtracellularWaterKg,
+            intracellularWaterKg = finalIntracellularWaterKg,
             bmrKcal = finalBmr,
             bodyTypeVi = localizedType
         )
@@ -1744,14 +1747,14 @@ class HomeAssistantRepositoryImpl(
             weightStatusEn = statusEn,
             bmi = calcBmi,
             bodyFatPercentage = finalFatPct,
-            muscleMassKg = Math.round(finalMuscleKg * 10.0) / 10.0,
-            skeletalMuscleMassKg = Math.round(finalSkeletalMuscleKg * 10.0) / 10.0,
-            bodyCellMassKg = Math.round(finalBodyCellMassKg * 100.0) / 100.0,
+            muscleMassKg = finalMuscleKg,
+            skeletalMuscleMassKg = finalSkeletalMuscleKg,
+            bodyCellMassKg = finalBodyCellMassKg,
             bodyWaterPercentage = finalWaterPct,
             bodyWaterMassKg = Math.round(finalWeight * (finalWaterPct / 100.0) * 10.0) / 10.0,
-            extracellularWaterKg = Math.round(finalExtracellularWaterKg * 100.0) / 100.0,
-            intracellularWaterKg = Math.round(finalIntracellularWaterKg * 100.0) / 100.0,
-            ecwTbwRatio = if (finalEcwTbwRatio > 1.0) Math.round(finalEcwTbwRatio * 10.0) / 10.0 else Math.round(finalEcwTbwRatio * 1000.0) / 10.0,
+            extracellularWaterKg = finalExtracellularWaterKg,
+            intracellularWaterKg = finalIntracellularWaterKg,
+            ecwTbwRatio = finalEcwTbwRatio,
             proteinPercentage = finalProteinPct,
             proteinMassKg = Math.round(finalWeight * (finalProteinPct / 100.0) * 10.0) / 10.0,
             boneMineralMassKg = finalBoneKg,
@@ -2669,19 +2672,22 @@ class HomeAssistantRepositoryImpl(
                 val roundedWeight = Math.round(weight * 10.0) / 10.0
 
                 val heightM = 1.69
-                val bmi = attrs.optDouble("bmi", Math.round((roundedWeight / (heightM * heightM)) * 10.0) / 10.0)
-                val bodyFat = fatsByDay[dateLabel] ?: attrs.optDouble("body_fat", 7.1)
-                val muscle = attrs.optDouble("muscle_mass", Math.round(roundedWeight * 0.88 * 10.0) / 10.0)
-                val skeletalMuscle = attrs.optDouble("skeletal_muscle_mass", Math.round(roundedWeight * 0.49 * 10.0) / 10.0)
-                val bodyCell = attrs.optDouble("body_cell_mass", Math.round(roundedWeight * 0.62 * 10.0) / 10.0)
-                val water = attrs.optDouble("water", 67.9)
+                val rawBmi = attrs.optDouble("bmi", roundedWeight / (heightM * heightM))
+                val bmi = Math.round(rawBmi * 10.0) / 10.0
+                val rawFat = fatsByDay[dateLabel] ?: attrs.optDouble("body_fat", 7.1)
+                val bodyFat = Math.round(rawFat * 10.0) / 10.0
+                val muscle = Math.round(attrs.optDouble("muscle_mass", roundedWeight * 0.88) * 10.0) / 10.0
+                val skeletalMuscle = Math.round(attrs.optDouble("skeletal_muscle_mass", roundedWeight * 0.49) * 10.0) / 10.0
+                val bodyCell = Math.round(attrs.optDouble("body_cell_mass", roundedWeight * 0.62) * 100.0) / 100.0
+                val water = Math.round(attrs.optDouble("water", 67.9) * 10.0) / 10.0
                 val visceral = attrs.optInt("visceral_fat", 1)
                 val metabolicAge = attrs.optInt("metabolic_age", 19)
-                val bone = attrs.optDouble("bone_mass", 2.6)
-                val protein = attrs.optDouble("protein", 19.8)
+                val bone = Math.round(attrs.optDouble("bone_mass", 2.6) * 10.0) / 10.0
+                val protein = Math.round(attrs.optDouble("protein", 19.8) * 10.0) / 10.0
                 val heartRate = attrs.optInt("heart_rate", 78)
                 val bmr = bmrsByDay[dateLabel] ?: attrs.optInt("bmr", attrs.optInt("basal_metabolism", 1411))
-                val ecwTbw = attrs.optDouble("ecw_tbw_ratio", 0.39)
+                val rawEcwTbw = attrs.optDouble("ecw_tbw_ratio", 0.39)
+                val ecwTbw = if (rawEcwTbw > 1.0) Math.round(rawEcwTbw * 10.0) / 10.0 else Math.round(rawEcwTbw * 1000.0) / 10.0
                 val score = scoresByDay[dateLabel] ?: attrs.optInt("body_score", if (bmi in 18.5..24.0) 85 else 82)
                 val fatFree = Math.round((roundedWeight * (1.0 - (bodyFat / 100.0))) * 10.0) / 10.0
                 val (_, typeVi) = shuzuko.home.domain.model.normalizeBodyType(
