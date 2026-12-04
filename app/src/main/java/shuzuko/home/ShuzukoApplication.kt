@@ -2,6 +2,7 @@ package shuzuko.home
 
 import android.app.Application
 import shuzuko.home.data.local.PreferencesManager
+import shuzuko.home.data.remote.UserCloudStore
 import shuzuko.home.data.repository.AuthRepositoryImpl
 import shuzuko.home.data.repository.HomeAssistantRepositoryImpl
 import shuzuko.home.domain.repository.AuthRepository
@@ -22,8 +23,9 @@ class ShuzukoApplication : Application() {
         super.onCreate()
         instance = this
         preferencesManager = PreferencesManager(this)
-        authRepository = AuthRepositoryImpl(preferencesManager)
-        homeAssistantRepository = HomeAssistantRepositoryImpl(preferencesManager)
+        val cloudStore = UserCloudStore()
+        authRepository = AuthRepositoryImpl(preferencesManager, cloudStore)
+        homeAssistantRepository = HomeAssistantRepositoryImpl(preferencesManager, cloudStore)
     }
 
     companion object {

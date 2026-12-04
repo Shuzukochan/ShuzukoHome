@@ -39,6 +39,12 @@ interface HomeAssistantRepository {
     suspend fun turnAllLights(turnOn: Boolean): Result<Boolean>
     suspend fun renameLight(entityId: String, newName: String): Result<Boolean>
     suspend fun updateElectricityPricing(config: shuzuko.home.domain.model.ElectricityPricingConfig)
+    /** Gửi lệnh nồi chiên; trạng thái hiển thị đổi ngay (lạc quan) và HA được yêu cầu đọc lại nồi để xác nhận nhanh. */
+    suspend fun airFryerCommand(
+        command: shuzuko.home.domain.model.FryerCommand,
+        tempC: Int? = null,
+        minutes: Int? = null
+    ): Result<Boolean>
     fun startRealtimeStream()
     fun stopRealtimeStream()
 }

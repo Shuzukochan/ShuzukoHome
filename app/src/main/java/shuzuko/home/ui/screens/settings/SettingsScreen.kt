@@ -47,6 +47,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -93,6 +95,9 @@ import shuzuko.home.ui.theme.SuccessGreen
 fun SettingsScreen(
     user: User?,
     haConfig: HomeAssistantConfig?,
+    openHaConfigOnStart: Boolean = false,
+    onHaConfigOpened: () -> Unit = {},
+    onOpenNetwork: () -> Unit = {},
     currentThemeMode: AppThemeMode,
     onThemeModeChange: (AppThemeMode) -> Unit,
     onLogout: () -> Unit
@@ -105,6 +110,14 @@ fun SettingsScreen(
     var showDisconnectHaDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
     var showElectricityPriceDialog by remember { mutableStateOf(false) }
+
+    // Mở thẳng hộp thoại kết nối khi được chuyển tới từ màn hình "Kết nối Home Assistant"
+    androidx.compose.runtime.LaunchedEffect(openHaConfigOnStart) {
+        if (openHaConfigOnStart) {
+            showHaConfigDialog = true
+            onHaConfigOpened()
+        }
+    }
 
     val electricPricingConfig by ShuzukoApplication.instance.preferencesManager.electricPricingFlow.collectAsState()
 
@@ -170,6 +183,23 @@ fun SettingsScreen(
                     textSecondary = textSecondary,
                     onConfigureClick = { showHaConfigDialog = true },
                     onDisconnectClick = { showDisconnectHaDialog = true }
+                )
+            }
+
+            // 2b. Mạng & kết nối (router)
+            item {
+                SectionHeader(
+                    icon = Icons.Rounded.Wifi,
+                    title = "Mạng & Kết Nối",
+                    textPrimary = textPrimary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                NetworkSettingCard(
+                    onClick = onOpenNetwork,
+                    surfaceColor = surfaceColor,
+                    borderColor = borderColor,
+                    textPrimary = textPrimary,
+                    textSecondary = textSecondary
                 )
             }
 
@@ -1597,4 +1627,41 @@ private fun ElectricityPriceDialog(
         containerColor = surfaceColor,
         shape = RoundedCornerShape(22.dp)
     )
+}
+
+@Composable
+private fun NetworkSettingCard(
+    onClick: () -> Unit,
+    surfaceColor: androidx.compose.ui.graphics.Color,
+    borderColor: androidx.compose.ui.graphics.Color,
+    textPrimary: androidx.compose.ui.graphics.Color,
+    textSecondary: androidx.compose.ui.graphics.Color
+) {
+    val router by ShuzukoApplication.instance.homeAssistantRepository.routerDataFlow.collectAsState()
+    val r = router
+    val subtitle = when {
+        r == null || !r.isFound -> "Chưa tìm thấy router trên Home Assistant"
+        r.isWanUp == false -> "Mất kết nối Internet"
+        else -> "Internet ổn định" + (r.devicesTotal?.let { " · $it thiết bị online" } ?: "")
+    }
+    androidx.compose.foundation.layout.Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(surfaceColor)
+            .border(1.dp, borderColor, RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick)
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = r?.takeIf { it.isFound }?.name ?: "Router", color = textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(text = subtitle, color = textSecondary, fontSize = 13.sp)
+        }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = textSecondary
+        )
+    }
 }

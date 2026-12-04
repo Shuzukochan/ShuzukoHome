@@ -385,9 +385,11 @@ private fun DailyChartContent(
     val yesterdayDateStr = remember { java.time.LocalDate.now(todayZoneId).minusDays(1).toString() }
 
     val liveTodayKwh = powerData?.todayKwh ?: 0.0
+    val liveMonthKwh = powerData?.monthKwh ?: 0.0
+    val pricingConfig = shuzuko.home.ShuzukoApplication.instance.preferencesManager.electricPricingFlow.collectAsState().value
 
-    // Đồng bộ giá trị Hôm nay giữa lịch sử và cảm biến realtime
-    val normalizedHistory = remember(dailyHistory, liveTodayKwh) {
+    // Đồng bộ giá trị Hôm nay giữa lịch sử và cảm biến realtime (tiền điện theo đúng cấu hình giá đã chọn)
+    val normalizedHistory = remember(dailyHistory, liveTodayKwh, liveMonthKwh, pricingConfig) {
         dailyHistory.map { rec ->
             val isToday = rec.date == todayDateStr || rec.dayLabel == "Hôm nay"
             if (isToday && liveTodayKwh > 0.0) {
@@ -395,7 +397,9 @@ private fun DailyChartContent(
                 rec.copy(
                     kwhUsed = effectiveKwh,
                     endKwh = effectiveKwh,
-                    costVnd = (effectiveKwh * 3800L).toLong()
+                    costVnd = shuzuko.home.domain.model.ElectricityCalculator.costForDay(
+                        effectiveKwh, liveMonthKwh - effectiveKwh, pricingConfig
+                    )
                 )
             } else rec
         }
@@ -797,7 +801,8 @@ private fun MonthlyChartContent(
     val projectedKwh = if (currentDayOfMonth > 0) (monthKwh / currentDayOfMonth) * totalDaysInMonth else monthKwh
     val projectedCost = shuzuko.home.domain.model.ElectricityCalculator.calculateCost(projectedKwh, pricingConfig)
     val dailyAvgKwh = if (currentDayOfMonth > 0) monthKwh / currentDayOfMonth else monthKwh
-    val dailyAvgCost = shuzuko.home.domain.model.ElectricityCalculator.calculateCost(dailyAvgKwh, pricingConfig)
+    // Chi phí trung bình/ngày = hoá đơn tháng tới nay chia số ngày (không tính lại như thể mỗi ngày đều ở bậc 1)
+    val dailyAvgCost = if (currentDayOfMonth > 0) monthCost / currentDayOfMonth else monthCost
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),

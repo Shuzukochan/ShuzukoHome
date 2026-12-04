@@ -7,7 +7,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
-import shuzuko.home.domain.model.AirFryerData
 import shuzuko.home.domain.model.AppThemeMode
 import shuzuko.home.domain.model.DailyEnergyRecord
 import shuzuko.home.domain.model.ElectricityPricingConfig
@@ -15,7 +14,6 @@ import shuzuko.home.domain.model.ElectricityPricingMode
 import shuzuko.home.domain.model.HomeAssistantConfig
 import shuzuko.home.domain.model.MijiaScaleData
 import shuzuko.home.domain.model.PowerMeterData
-import shuzuko.home.domain.model.RouterData
 import shuzuko.home.domain.model.ScaleWeightRecord
 import shuzuko.home.domain.model.SmartLight
 import shuzuko.home.domain.model.User
@@ -409,76 +407,12 @@ class PreferencesManager(context: Context) {
         prefs.edit().remove("cached_scale_data").apply()
     }
 
-    fun loadCachedAirFryerData(): AirFryerData {
-        val str = prefs.getString("cached_air_fryer_data", null) ?: return AirFryerData()
-        return try {
-            val json = JSONObject(str)
-            AirFryerData(
-                entityId = json.optString("entityId", "switch.mi_smart_air_fryer"),
-                name = json.optString("name", "Nồi chiên không dầu Mi Smart Air Fryer"),
-                isCooking = json.optBoolean("isCooking", false),
-                isPaused = json.optBoolean("isPaused", false),
-                targetTempC = json.optInt("targetTempC", 180),
-                currentTempC = json.optInt("currentTempC", 180),
-                remainingMinutes = json.optInt("remainingMinutes", 12),
-                recipeName = json.optString("recipeName", "Khoai tây chiên"),
-                isOnline = json.optBoolean("isOnline", true)
-            )
-        } catch (_: Exception) {
-            AirFryerData()
-        }
-    }
-
-    fun saveCachedAirFryerData(data: AirFryerData) {
-        try {
-            val json = JSONObject().apply {
-                put("entityId", data.entityId)
-                put("name", data.name)
-                put("isCooking", data.isCooking)
-                put("isPaused", data.isPaused)
-                put("targetTempC", data.targetTempC)
-                put("currentTempC", data.currentTempC)
-                put("remainingMinutes", data.remainingMinutes)
-                put("recipeName", data.recipeName)
-                put("isOnline", data.isOnline)
-            }
-            prefs.edit().putString("cached_air_fryer_data", json.toString()).apply()
-        } catch (_: Exception) {}
-    }
-
-    fun loadCachedRouterData(): RouterData {
-        val str = prefs.getString("cached_router_data", null) ?: return RouterData()
-        return try {
-            val json = JSONObject(str)
-            RouterData(
-                entityId = json.optString("entityId", "sensor.xiaomi_router"),
-                name = json.optString("name", "Xiaomi Router Wi-Fi 6"),
-                isOnline = json.optBoolean("isOnline", true),
-                connectedDevicesCount = json.optInt("connectedDevicesCount", 12),
-                downloadSpeedMbps = json.optDouble("downloadSpeedMbps", 84.5),
-                uploadSpeedMbps = json.optDouble("uploadSpeedMbps", 32.1),
-                ipAddress = json.optString("ipAddress", "192.168.31.1"),
-                uptimeFormatted = json.optString("uptimeFormatted", "4 ngày 12 giờ")
-            )
-        } catch (_: Exception) {
-            RouterData()
-        }
-    }
-
-    fun saveCachedRouterData(data: RouterData) {
-        try {
-            val json = JSONObject().apply {
-                put("entityId", data.entityId)
-                put("name", data.name)
-                put("isOnline", data.isOnline)
-                put("connectedDevicesCount", data.connectedDevicesCount)
-                put("downloadSpeedMbps", data.downloadSpeedMbps)
-                put("uploadSpeedMbps", data.uploadSpeedMbps)
-                put("ipAddress", data.ipAddress)
-                put("uptimeFormatted", data.uptimeFormatted)
-            }
-            prefs.edit().putString("cached_router_data", json.toString()).apply()
-        } catch (_: Exception) {}
+    /**
+     * Nồi chiên và router là trạng thái thay đổi liên tục → không lưu đệm (dữ liệu cũ dễ gây hiểu nhầm,
+     * vd tưởng nồi đang nấu). Xoá bản đệm của các phiên bản trước nếu còn.
+     */
+    fun clearLegacyDeviceCache() {
+        prefs.edit().remove("cached_air_fryer_data").remove("cached_router_data").apply()
     }
 
     fun loadCachedDailyEnergyHistory(): List<DailyEnergyRecord> {
