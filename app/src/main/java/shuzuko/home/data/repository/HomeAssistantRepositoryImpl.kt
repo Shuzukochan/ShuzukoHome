@@ -22,6 +22,7 @@ import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
 import shuzuko.home.data.local.PreferencesManager
+import shuzuko.home.data.remote.UserCloudStore
 import shuzuko.home.domain.model.AirFryerData
 import shuzuko.home.domain.model.DailyEnergyRecord
 import shuzuko.home.domain.model.HaEntity
@@ -29,6 +30,7 @@ import shuzuko.home.domain.model.HomeAssistantConfig
 import shuzuko.home.domain.model.MijiaScaleData
 import shuzuko.home.domain.model.PowerMeterData
 import shuzuko.home.domain.model.RouterData
+import shuzuko.home.domain.model.RouterClient
 import shuzuko.home.domain.model.SmartLight
 import shuzuko.home.domain.repository.HomeAssistantRepository
 import java.net.URLEncoder
@@ -41,6 +43,7 @@ import java.util.concurrent.TimeUnit
 
 class HomeAssistantRepositoryImpl(
     private val preferencesManager: PreferencesManager,
+    private val cloudStore: UserCloudStore? = null,
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -51,11 +54,22 @@ class HomeAssistantRepositoryImpl(
 ) : HomeAssistantRepository {
 
     private val repoScope = CoroutineScope(Dispatchers.IO + Job())
-    private var webSocket: WebSocket? = null
-    private var isRealtimeActive = false
-    private var reconnectJob: Job? = null
+    // Truy cập từ cả luồng OkHttp (WebSocket callback) lẫn coroutine IO → cần @Volatile
+    @Volatile private var webSocket: WebSocket? = null
+    @Volatile private var isRealtimeActive = false
+    @Volatile private var reconnectJob: Job? = null
     private val syncMutex = Mutex()
-    private var lastSyncTimestamp = 0L
+    @Volatile private var lastSyncTimestamp = 0L
+
+    // Entity ID cảm biến aptomat được chọn ở lần đồng bộ đầy đủ gần nhất.
+    // Bộ xử lý realtime chỉ chấp nhận sự kiện từ đúng các entity này (nếu đã biết),
+    // tránh việc cảm biến của thiết bị khác (ổ cắm, nồi chiên, nhiệt kế phòng...) ghi đè số liệu công tơ.
+    @Volatile private var breakerPowerEntityId: String? = null
+    @Volatile private var breakerVoltageEntityId: String? = null
+    @Volatile private var breakerCurrentEntityId: String? = null
+    @Volatile private var breakerLeakageEntityId: String? = null
+    @Volatile private var breakerTempEntityId: String? = null
+    @Volatile private var breakerMonthEntityId: String? = null
 
     private val _configFlow = MutableStateFlow<HomeAssistantConfig?>(null)
     override val configFlow: StateFlow<HomeAssistantConfig?> = _configFlow.asStateFlow()
@@ -76,16 +90,29 @@ class HomeAssistantRepositoryImpl(
     private val _scaleDataFlow = MutableStateFlow<MijiaScaleData?>(null)
     override val scaleDataFlow: StateFlow<MijiaScaleData?> = _scaleDataFlow.asStateFlow()
     private var lastDetectedScaleWeightEntityId: String? = null
-    private var lastDetectedScaleScoreEntityId: String? = null
-    private var lastDetectedScaleFatEntityId: String? = null
-    private var lastDetectedScaleBmrEntityId: String? = null
+    // Entity ID của từng chỉ số cân (weight, bcm, ecw, icw, score...) tìm thấy ở lần đồng bộ gần nhất,
+    // dùng để lấy lịch sử THẬT của mọi chỉ số từ Home Assistant thay vì tự ước tính.
+    @Volatile private var lastScaleMetricEntityIds: Map<String, String> = emptyMap()
 
     // Nồi chiên không dầu Mi Smart Air Fryer
-    private val _airFryerDataFlow = MutableStateFlow<AirFryerData?>(preferencesManager.loadCachedAirFryerData())
+    private val _airFryerDataFlow = MutableStateFlow<AirFryerData?>(null)
+    // Trạng thái thô các thực thể nồi chiên (theo entity_id) để cập nhật realtime từng thực thể
+    private val fryerStates = java.util.concurrent.ConcurrentHashMap<String, JSONObject>()
+    @Volatile private var fryerPrefix: String? = null
+
+    /**
+     * Trạng thái "lạc quan" sau khi bấm lệnh: hiển thị ngay trạng thái mong đợi và giữ nó cho tới khi HA
+     * báo đúng trạng thái đó (hoặc hết hạn) — vì xiaomi_miot chỉ hỏi nồi định kỳ (~20s), cập nhật cũ đến trễ
+     * không được phép ghi đè ngược lại.
+     */
+    private data class FryerOverride(val status: Int, val expected: Set<Int>, val leftMinutes: Int?, val untilMs: Long)
+    @Volatile private var fryerOverride: FryerOverride? = null
+    /** Chương trình đang chạy được bắt đầu bằng "Làm nóng"; xoá khi nồi về chờ/tắt/nấu xong. */
+    @Volatile private var fryerPreheatSession = false
     override val airFryerDataFlow: StateFlow<AirFryerData?> = _airFryerDataFlow.asStateFlow()
 
     // Router Wi-Fi
-    private val _routerDataFlow = MutableStateFlow<RouterData?>(preferencesManager.loadCachedRouterData())
+    private val _routerDataFlow = MutableStateFlow<RouterData?>(null)
     override val routerDataFlow: StateFlow<RouterData?> = _routerDataFlow.asStateFlow()
 
     private var lastDetectedEnergyEntityId: String? = null
@@ -99,6 +126,7 @@ class HomeAssistantRepositoryImpl(
 
     init {
         _configFlow.value = preferencesManager.haConfigFlow.value
+        preferencesManager.clearLegacyDeviceCache()
         repoScope.launch {
             preferencesManager.haConfigFlow.collectLatest { cfg ->
                 _configFlow.value = cfg
@@ -198,6 +226,7 @@ class HomeAssistantRepositoryImpl(
     override suspend fun saveConfig(config: HomeAssistantConfig) {
         preferencesManager.saveHaConfig(config)
         _configFlow.value = config
+        cloudStore?.saveHaConfig(config)
         if (config.isConnected && isRealtimeActive) {
             connectWebSocket()
         }
@@ -205,6 +234,8 @@ class HomeAssistantRepositoryImpl(
 
     override suspend fun disconnect() {
         stopRealtimeStream()
+        // Người dùng chủ động ngắt kết nối → xoá luôn bản lưu trên cloud để không tự khôi phục lại
+        cloudStore?.clearHaConfig()
         preferencesManager.clearHaConfig()
         _configFlow.value = null
         _powerMeterDataFlow.value = null
@@ -259,9 +290,9 @@ class HomeAssistantRepositoryImpl(
 
                     // 3. Phân tích Cân thông minh Mijia S400 (Trực tiếp 100% từ Home Assistant)
                     val rawScaleData = parseScaleFromJson(jsonArray)
-                    val weightEid = lastDetectedScaleWeightEntityId
-                    val haHistory = if (!weightEid.isNullOrBlank()) {
-                        fetchScaleHistoryFromHa(cleanUrl, cleanToken, weightEid, lastDetectedScaleScoreEntityId, lastDetectedScaleFatEntityId, lastDetectedScaleBmrEntityId)
+                    val metricIds = lastScaleMetricEntityIds
+                    val haHistory = if (!metricIds["weight"].isNullOrBlank()) {
+                        fetchScaleHistoryFromHa(cleanUrl, cleanToken, metricIds)
                     } else {
                         emptyList()
                     }
@@ -286,12 +317,10 @@ class HomeAssistantRepositoryImpl(
                     // 4. Phân tích Nồi chiên không dầu Mi Smart Air Fryer
                     val fryerData = parseAirFryerFromJson(jsonArray)
                     _airFryerDataFlow.value = fryerData
-                    preferencesManager.saveCachedAirFryerData(fryerData)
 
                     // 5. Phân tích Router Wi-Fi
                     val routerData = parseRouterFromJson(jsonArray)
                     _routerDataFlow.value = routerData
-                    preferencesManager.saveCachedRouterData(routerData)
 
                     lastSyncTimestamp = System.currentTimeMillis()
                     Result.success(true)
@@ -330,6 +359,12 @@ class HomeAssistantRepositoryImpl(
         var detectedSwitchEntityId: String? = null
         var detectedIsSwitchOn: Boolean = true
         var sensorFriendlyName: String = "Công tơ điện Xiaomi MIoT"
+        var detectedPowerEid: String? = null
+        var detectedVoltageEid: String? = null
+        var detectedCurrentEid: String? = null
+        var detectedLeakageEid: String? = null
+        var detectedTempEid: String? = null
+        var detectedMonthEid: String? = null
 
         var detectedSelfTestEntityId: String? = null
         var detectedChildLockEntityId: String? = null
@@ -679,6 +714,7 @@ class HomeAssistantRepositoryImpl(
                     val watts = if (unit.equals("kW", ignoreCase = true)) stateNum * 1000.0 else stateNum
                     if (watts >= 0) {
                         detectedPowerWatts = watts
+                        detectedPowerEid = entityId
                         if (friendlyName.isNotBlank()) {
                             sensorFriendlyName = friendlyName
                         }
@@ -737,6 +773,7 @@ class HomeAssistantRepositoryImpl(
                     val monthNum = if (unit.equals("Wh", ignoreCase = true)) stateNum / 1000.0 else stateNum
                     if (monthNum >= 0) {
                         detectedMonthKwh = monthNum
+                        detectedMonthEid = entityId
                         hasMonthUtilityHelper = true
                         val src = attrs.optString("source", "")
                         if (src.isNotBlank() && lastDetectedEnergyEntityId.isNullOrBlank()) {
@@ -768,6 +805,7 @@ class HomeAssistantRepositoryImpl(
             if (!isExcludedFromVoltage && detectedVoltage == null) {
                 if (isVoltageUnit || isVoltageClass || isVoltageName) {
                     detectedVoltage = stateNum
+                    detectedVoltageEid = entityId
                 }
             }
 
@@ -784,6 +822,7 @@ class HomeAssistantRepositoryImpl(
             if (!isExcludedFromCurrent && detectedCurrent == null) {
                 if (isCurrentUnit || isCurrentClass || isCurrentName) {
                     detectedCurrent = stateNum
+                    detectedCurrentEid = entityId
                 }
             }
 
@@ -795,6 +834,7 @@ class HomeAssistantRepositoryImpl(
             if (detectedLeakageCurrentMa == null) {
                 if (isLeakageUnit || isLeakageName) {
                     detectedLeakageCurrentMa = stateNum
+                    detectedLeakageEid = entityId
                 }
             }
 
@@ -807,9 +847,11 @@ class HomeAssistantRepositoryImpl(
 
             if (isSpecificBreakerTemp) {
                 detectedTemperatureC = stateNum
+                detectedTempEid = entityId
             } else if (detectedTemperatureC == null && (isTempUnit || isTempClass || isTempName)) {
                 if (stateNum in -20.0..100.0) {
                     detectedTemperatureC = stateNum
+                    detectedTempEid = entityId
                 }
             }
 
@@ -818,6 +860,13 @@ class HomeAssistantRepositoryImpl(
                 detectedPowerFactor = stateNum
             }
         }
+
+        breakerPowerEntityId = detectedPowerEid
+        breakerVoltageEntityId = detectedVoltageEid
+        breakerCurrentEntityId = detectedCurrentEid
+        breakerLeakageEntityId = detectedLeakageEid
+        breakerTempEntityId = detectedTempEid
+        breakerMonthEntityId = detectedMonthEid
 
         val finalPowerWatts = detectedPowerWatts ?: 0.0
         val finalEnergyKwh = detectedEnergyKwh ?: 0.0
@@ -1313,7 +1362,10 @@ class HomeAssistantRepositoryImpl(
                     entityIdLower.contains("btn") || entityIdLower.contains("button")
                 ))
 
-            if (isIndicatorOrBreakerLed) {
+            // Đèn LED trên thân router (MiWiFi) không phải đèn chiếu sáng → quản lý ở Cài đặt → Mạng
+            val isRouterLed = entityIdLower.contains("miwifi") || entityIdLower.endsWith("_led")
+
+            if (isIndicatorOrBreakerLed || isRouterLed) {
                 continue
             }
 
@@ -1425,7 +1477,8 @@ class HomeAssistantRepositoryImpl(
                 rgbColor = currentRgb,
                 supportsColorTemp = supportsColorTemp,
                 supportsRgb = supportsRgb,
-                colorMode = colorMode
+                colorMode = colorMode,
+                isAvailable = stateStr != "unavailable"
             )
 
             detectedLights.add(lightItem)
@@ -1459,6 +1512,8 @@ class HomeAssistantRepositoryImpl(
         var bodyType: String? = null
         var fatFreeFromHa: Double? = null
         var timestampStr: String? = null
+        val metricIds = mutableMapOf<String, String>()
+        var hasProfileWeight = false
 
         for (i in 0 until jsonArray.length()) {
             val entity = jsonArray.optJSONObject(i) ?: continue
@@ -1468,6 +1523,7 @@ class HomeAssistantRepositoryImpl(
             val attrs = entity.optJSONObject("attributes") ?: JSONObject()
             val friendlyName = attrs.optString("friendly_name", "").lowercase()
             val unit = attrs.optString("unit_of_measurement", "").trim().lowercase()
+            val rawEid = entity.optString("entity_id", "")
 
             val isScaleRelated = entityId.contains("scale") || entityId.contains("s400") || entityId.contains("mijia") ||
                     entityId.contains("body_composition") || friendlyName.contains("cân") || friendlyName.contains("scale") ||
@@ -1487,12 +1543,15 @@ class HomeAssistantRepositoryImpl(
                 // Đọc từ attributes nếu entity gộp dữ liệu
                 if (attrs.has("weight") && attrs.optDouble("weight") > 10.0) primaryWeight = attrs.optDouble("weight")
                 if (attrs.has("ideal_weight") && attrs.optDouble("ideal_weight") > 10.0) idealWeightFromHa = attrs.optDouble("ideal_weight")
+                // bodymiscale đặt cân nặng lý tưởng ở thuộc tính "ideal" (trên bodymiscale.<tên> và sensor.<tên>_weight)
+                if (attrs.has("ideal") && attrs.optDouble("ideal") > 10.0) idealWeightFromHa = attrs.optDouble("ideal")
                 if (attrs.has("impedance")) impedance = attrs.optDouble("impedance")
                 if (attrs.has("body_fat")) bodyFat = attrs.optDouble("body_fat")
                 if (attrs.has("bmi")) bmiFromHa = attrs.optDouble("bmi")
                 if (attrs.has("muscle_mass")) muscle = attrs.optDouble("muscle_mass")
                 if (attrs.has("skeletal_muscle_mass")) skeletalMuscle = attrs.optDouble("skeletal_muscle_mass")
                 if (attrs.has("body_cell_mass")) bodyCellMass = attrs.optDouble("body_cell_mass")
+                if (attrs.has("bcm")) bodyCellMass = attrs.optDouble("bcm")
                 if (attrs.has("water") || attrs.has("tbw")) water = attrs.optDouble("water", attrs.optDouble("tbw"))
                 if (attrs.has("extracellular_water") || attrs.has("ecw")) extracellularWater = attrs.optDouble("extracellular_water", attrs.optDouble("ecw"))
                 if (attrs.has("intracellular_water") || attrs.has("icw")) intracellularWater = attrs.optDouble("intracellular_water", attrs.optDouble("icw"))
@@ -1505,9 +1564,10 @@ class HomeAssistantRepositoryImpl(
                 if (attrs.has("basal_metabolism")) bmrFromHa = attrs.optInt("basal_metabolism")
                 if (attrs.has("basal_metabolic_rate")) bmrFromHa = attrs.optInt("basal_metabolic_rate")
                 if (attrs.has("metabolic_age")) metabolicAge = attrs.optInt("metabolic_age")
-                if (attrs.has("body_score")) bodyScore = attrs.optInt("body_score")
+                if (attrs.has("body_score")) bodyScore = Math.round(attrs.optDouble("body_score")).toInt()
                 if (attrs.has("body_type")) bodyType = attrs.optString("body_type")
                 if (attrs.has("lean_mass")) fatFreeFromHa = attrs.optDouble("lean_mass")
+                if (attrs.has("lean_body_mass")) fatFreeFromHa = attrs.optDouble("lean_body_mass")
 
                 // Cân nặng lý tưởng / tiêu chuẩn (bodymiscale)
                 if (stateNum != null && stateNum > 10.0 && (entityId.contains("ideal_weight") || entityId.contains("standard_weight") || friendlyName.contains("lý tưởng"))) {
@@ -1529,9 +1589,14 @@ class HomeAssistantRepositoryImpl(
                             (entityId.contains("bodymiscale") && entityId.endsWith("weight")) ||
                             friendlyName == "cân nặng" || friendlyName == "weight"
 
-                    if (isExplicitWeightSensor) {
+                    // Ưu tiên cảm biến cân nặng theo người dùng của bodymiscale (có thuộc tính "ideal")
+                    // thay vì cảm biến thô của cân (ghi nhận cả người khác bước lên cân)
+                    val isProfileWeight = attrs.has("ideal")
+                    if (isExplicitWeightSensor && (isProfileWeight || !hasProfileWeight)) {
+                        if (isProfileWeight) hasProfileWeight = true
                         primaryWeight = stateNum
-                        lastDetectedScaleWeightEntityId = entity.optString("entity_id", "")
+                        lastDetectedScaleWeightEntityId = rawEid
+                        metricIds["weight"] = rawEid
                         val lastChanged = entity.optString("last_changed", "")
                         if (lastChanged.isNotBlank()) {
                             try {
@@ -1547,8 +1612,9 @@ class HomeAssistantRepositoryImpl(
                     } else if (primaryWeight == null) {
                         fallbackWeight = stateNum
                         if (lastDetectedScaleWeightEntityId == null) {
-                            lastDetectedScaleWeightEntityId = entity.optString("entity_id", "")
+                            lastDetectedScaleWeightEntityId = rawEid
                         }
+                        metricIds.putIfAbsent("weight", rawEid)
                     }
                 }
 
@@ -1557,96 +1623,117 @@ class HomeAssistantRepositoryImpl(
                 }
                 if (stateNum != null && (entityId.contains("body_fat") || friendlyName.contains("mỡ") || friendlyName.contains("fat")) && !entityId.contains("visceral") && !friendlyName.contains("nội tạng")) {
                     bodyFat = stateNum
-                    lastDetectedScaleFatEntityId = entity.optString("entity_id", "")
+                    metricIds["fat"] = rawEid
                 }
                 if (stateNum != null && (entityId.contains("bmi") || friendlyName.contains("bmi"))) {
                     bmiFromHa = stateNum
+                    metricIds["bmi"] = rawEid
                 }
                 // Cơ xương
                 if (stateNum != null && (entityId.contains("skeletal_muscle") || friendlyName.contains("cơ xương") || friendlyName.contains("skeletal"))) {
                     skeletalMuscle = stateNum
+                    metricIds["skeletal"] = rawEid
                 }
                 // Khối lượng cơ
-                else if (stateNum != null && (entityId.contains("muscle_mass") || entityId.contains("muscle") || friendlyName.contains("khối lượng cơ") || friendlyName.contains("cơ"))) {
+                else if (stateNum != null && (entityId.contains("muscle_mass") || entityId.contains("muscle") || friendlyName.contains("khối lượng cơ") || friendlyName.contains("cơ bắp")) &&
+                    !entityId.contains("cell") && !friendlyName.contains("tế bào")) {
                     muscle = stateNum
+                    metricIds["muscle"] = rawEid
                 }
 
                 // Khối lượng tế bào cơ thể (Body Cell Mass)
-                if (stateNum != null && (entityId.contains("body_cell_mass") || entityId.contains("cell_mass") || entityId.contains("body_cell") || friendlyName.contains("tế bào") || friendlyName.contains("cell mass"))) {
+                if (stateNum != null && (entityId.contains("body_cell_mass") || entityId.contains("cell_mass") || entityId.contains("body_cell") || friendlyName.contains("tế bào") || friendlyName.contains("cell mass")) &&
+                    !entityId.contains("water") && !friendlyName.contains("nước")) {
                     bodyCellMass = stateNum
+                    metricIds["bcm"] = rawEid
                 }
 
                 // Extracellular Water (ECW)
                 if (stateNum != null && (entityId.contains("extracellular_water") || entityId.contains("extracellular") || (entityId.contains("ecw") && !entityId.contains("ratio") && !entityId.contains("tbw")) || friendlyName.contains("ngoài tế bào") || friendlyName.contains("extracellular"))) {
                     extracellularWater = stateNum
+                    metricIds["ecw"] = rawEid
                 }
 
                 // Intracellular Water (ICW)
                 if (stateNum != null && (entityId.contains("intracellular_water") || entityId.contains("intracellular") || entityId.contains("icw") || friendlyName.contains("trong tế bào") || friendlyName.contains("intracellular"))) {
                     intracellularWater = stateNum
+                    metricIds["icw"] = rawEid
                 }
 
                 // ECW/TBW Ratio
                 if (stateNum != null && (entityId.contains("ecw_tbw") || entityId.contains("ecw_to_tbw") || (entityId.contains("ratio") && entityId.contains("ecw")) || friendlyName.contains("ecw/tbw") || (friendlyName.contains("ecw") && friendlyName.contains("tbw")) || friendlyName.contains("ecw ratio"))) {
                     ecwTbwRatio = stateNum
+                    metricIds["ecwTbw"] = rawEid
                 }
 
                 // Tổng lượng nước (%)
                 if (stateNum != null && (entityId.contains("water") || entityId.contains("tbw") || friendlyName.contains("nước")) &&
                     !entityId.contains("extra") && !entityId.contains("intra") && !entityId.contains("ratio") && !friendlyName.contains("ngoài") && !friendlyName.contains("trong")) {
                     water = stateNum
+                    metricIds["water"] = rawEid
                 }
 
                 // Protein (%)
                 if (stateNum != null && (entityId.contains("protein") || friendlyName.contains("đạm") || friendlyName.contains("protein"))) {
                     protein = stateNum
+                    metricIds["protein"] = rawEid
                 }
 
                 // Bone mass
-                if (stateNum != null && (entityId.contains("bone") || friendlyName.contains("xương"))) {
+                if (stateNum != null && (entityId.contains("bone") || friendlyName.contains("xương")) &&
+                    !entityId.contains("skeletal") && !friendlyName.contains("cơ xương")) {
                     bone = stateNum
+                    metricIds["bone"] = rawEid
                 }
 
                 // Visceral fat
                 if (stateNum != null && (entityId.contains("visceral") || friendlyName.contains("nội tạng"))) {
                     visceral = stateNum.toInt()
+                    metricIds["visceral"] = rawEid
                 }
 
                 // Heart rate
                 if (stateNum != null && (entityId.contains("heart_rate") || friendlyName.contains("nhịp tim") || unit == "bpm")) {
                     heartRate = stateNum.toInt()
+                    metricIds["heart"] = rawEid
                 }
 
                 // BMR
                 if (stateNum != null && (entityId.contains("bmr") || entityId.contains("basal") || friendlyName.contains("bmr") || friendlyName.contains("chuyển hóa") || friendlyName.contains("trao đổi chất") || unit == "kcal")) {
                     bmrFromHa = Math.round(stateNum).toInt()
-                    lastDetectedScaleBmrEntityId = entity.optString("entity_id", "")
+                    metricIds["bmr"] = rawEid
                 }
 
                 // Metabolic Age
                 if (stateNum != null && (entityId.contains("metabolic_age") || (entityId.contains("age") && entityId.contains("metabolic")) || friendlyName.contains("metabolic age") || friendlyName.contains("tuổi trao đổi") || friendlyName.contains("tuổi sinh học"))) {
-                    metabolicAge = stateNum.toInt()
+                    metabolicAge = Math.round(stateNum).toInt()
+                    metricIds["metabolicAge"] = rawEid
                 }
 
                 // Body Score
                 if (stateNum != null && (entityId.contains("body_score") || entityId.contains("score") || friendlyName.contains("body score") || friendlyName.contains("điểm thể chất"))) {
-                    bodyScore = stateNum.toInt()
-                    lastDetectedScaleScoreEntityId = entity.optString("entity_id", "")
+                    // bodymiscale trả điểm dạng thập phân (vd 77.83) → làm tròn như Mi Home (78), không cắt bỏ phần lẻ
+                    bodyScore = Math.round(stateNum).toInt()
+                    metricIds["score"] = rawEid
                 }
 
                 // Body Type
                 if (entityId.contains("body_type") || friendlyName.contains("body type") || friendlyName.contains("thể trạng")) {
                     if (stateStr.isNotBlank() && stateStr != "unavailable" && stateStr != "unknown") {
                         bodyType = stateStr
+                        metricIds["bodyType"] = rawEid
                     }
                 }
 
                 // Lean mass
                 if (stateNum != null && (entityId.contains("lean_mass") || entityId.contains("fat_free") || friendlyName.contains("không mỡ"))) {
                     fatFreeFromHa = stateNum
+                    metricIds["lean"] = rawEid
                 }
             }
         }
+
+        lastScaleMetricEntityIds = metricIds.toMap()
 
         val finalWeight = primaryWeight ?: fallbackWeight ?: current.weightKg
         val finalTime = timestampStr ?: current.lastMeasuredTime
@@ -1778,93 +1865,292 @@ class HomeAssistantRepositoryImpl(
         )
     }
 
-    private fun parseAirFryerFromJson(jsonArray: JSONArray): AirFryerData {
-        val current = _airFryerDataFlow.value ?: preferencesManager.loadCachedAirFryerData()
-        var entityFound: String? = null
-        var isCooking = false
-        var targetTemp = current.targetTempC
-        var remainingMins = current.remainingMinutes
-        var name = current.name
-
+    /**
+     * Nồi chiên (hass-xiaomi-miot): tìm thực thể có thuộc tính "air_fryer.status" (vd sensor.careli_maf02_a882_air_fryer),
+     * lấy tiền tố thiết bị rồi gom mọi thực thể cùng tiền tố (number/select/button/sensor).
+     */
+    private fun parseAirFryerFromJson(jsonArray: JSONArray): AirFryerData? {
+        var prefix: String? = null
         for (i in 0 until jsonArray.length()) {
-            val entity = jsonArray.optJSONObject(i) ?: continue
-            val entityId = entity.optString("entity_id", "").lowercase()
-            val stateStr = entity.optString("state", "")
-            val attrs = entity.optJSONObject("attributes") ?: JSONObject()
-            val friendlyName = attrs.optString("friendly_name", "")
-
-            if (entityId.contains("fryer") || entityId.contains("air_fryer") || entityId.contains("noi_chien") ||
-                friendlyName.lowercase().contains("nồi chiên") || friendlyName.lowercase().contains("air fryer")) {
-                entityFound = entity.optString("entity_id", "")
-                if (friendlyName.isNotBlank()) name = friendlyName
-                isCooking = stateStr.equals("on", true) || stateStr.equals("cooking", true) || stateStr.equals("running", true)
-                val temp = attrs.optInt("target_temperature", -1).takeIf { it > 0 }
-                    ?: attrs.optInt("temperature", -1).takeIf { it > 0 }
-                if (temp != null) targetTemp = temp
-                val time = attrs.optInt("remaining_time", -1).takeIf { it > 0 }
-                    ?: attrs.optInt("time", -1).takeIf { it > 0 }
-                if (time != null) remainingMins = time
+            val e = jsonArray.optJSONObject(i) ?: continue
+            val eid = e.optString("entity_id", "")
+            if (eid.startsWith("sensor.") && (e.optJSONObject("attributes")?.has("air_fryer.status") == true)) {
+                prefix = eid.substringAfter(".").removeSuffix("_air_fryer")
                 break
             }
         }
-
-        return current.copy(
-            entityId = entityFound ?: current.entityId,
-            name = name,
-            isCooking = isCooking,
-            targetTempC = targetTemp,
-            remainingMinutes = remainingMins,
-            isOnline = true
-        )
+        val p = prefix ?: return null
+        fryerPrefix = p
+        fryerStates.clear()
+        for (i in 0 until jsonArray.length()) {
+            val e = jsonArray.optJSONObject(i) ?: continue
+            val eid = e.optString("entity_id", "")
+            if (eid.substringAfter(".").startsWith(p + "_") || eid.substringAfter(".") == p) fryerStates[eid] = e
+        }
+        return buildAirFryer(p)
     }
 
-    private fun parseRouterFromJson(jsonArray: JSONArray): RouterData {
-        val current = _routerDataFlow.value ?: preferencesManager.loadCachedRouterData()
-        var entityFound: String? = null
-        var name = current.name
-        var devicesCount = current.connectedDevicesCount
-        var dlSpeed = current.downloadSpeedMbps
-        var ulSpeed = current.uploadSpeedMbps
-        var ip = current.ipAddress
+    private fun buildAirFryer(p: String): AirFryerData {
+        fun st(eid: String): JSONObject? = fryerStates[eid]
+        fun state(eid: String): String? = st(eid)?.optString("state")?.takeIf { it.isNotBlank() && it != "unavailable" && it != "unknown" }
+        fun num(eid: String): Int? = state(eid)?.toDoubleOrNull()?.let { Math.round(it).toInt() }
+        fun options(eid: String): List<String> {
+            val arr = st(eid)?.optJSONObject("attributes")?.optJSONArray("options") ?: return emptyList()
+            return (0 until arr.length()).map { arr.optString(it) }
+        }
+        fun exists(eid: String): String? = if (fryerStates.containsKey(eid)) eid else null
 
-        for (i in 0 until jsonArray.length()) {
-            val entity = jsonArray.optJSONObject(i) ?: continue
-            val entityId = entity.optString("entity_id", "").lowercase()
-            val stateStr = entity.optString("state", "")
-            val stateNum = stateStr.toDoubleOrNull()
-            val attrs = entity.optJSONObject("attributes") ?: JSONObject()
-            val friendlyName = attrs.optString("friendly_name", "")
+        val statusEid = "sensor.${p}_air_fryer"
+        val statusObj = st(statusEid)
+        val statusAttrs = statusObj?.optJSONObject("attributes")
+        val available = statusObj != null && statusObj.optString("state") != "unavailable"
+        val tempEid = "number.${p}_target_temperature"
+        val tempAttrs = st(tempEid)?.optJSONObject("attributes")
 
-            if (entityId.contains("router") || entityId.contains("openwrt") || entityId.contains("asus") ||
-                friendlyName.lowercase().contains("router")) {
-                entityFound = entity.optString("entity_id", "")
-                if (friendlyName.isNotBlank() && !friendlyName.lowercase().contains("speed")) name = friendlyName
-                if (attrs.has("devices") || attrs.has("connected_clients")) {
-                    devicesCount = attrs.optInt("devices", devicesCount)
-                }
-                if (attrs.has("wan_ip")) {
-                    ip = attrs.optString("wan_ip", ip)
-                }
-                if (stateNum != null) {
-                    if (entityId.contains("download") || entityId.contains("kbs_get") || entityId.contains("rx")) {
-                        dlSpeed = stateNum
-                    } else if (entityId.contains("upload") || entityId.contains("kbs_post") || entityId.contains("tx")) {
-                        ulSpeed = stateNum
-                    } else if (stateNum in 1.0..100.0 && (entityId.contains("device") || entityId.contains("client") || entityId.contains("host"))) {
-                        devicesCount = stateNum.toInt()
+        val data = AirFryerData(
+            isFound = true,
+            isAvailable = available,
+            name = statusAttrs?.optString("friendly_name")?.takeIf { it.isNotBlank() } ?: "Nồi chiên không dầu",
+            status = statusAttrs?.optInt("air_fryer.status", -1)?.takeIf { it >= 0 && available },
+            fault = num("sensor.${p}_device_fault") ?: statusAttrs?.optInt("air_fryer.fault", 0) ?: 0,
+            targetTempC = num(tempEid),
+            targetMinutes = num("number.${p}_target_time"),
+            leftMinutes = num("sensor.${p}_left_time"),
+            appointMinutes = num("number.${p}_appoint_time"),
+            appointLeftMinutes = num("sensor.${p}_appoint_time_left"),
+            foodQuantity = state("select.${p}_food_quanty"),
+            foodQuantityOptions = options("select.${p}_food_quanty"),
+            preheat = state("select.${p}_preheat_switch"),
+            preheatOptions = options("select.${p}_preheat_switch"),
+            turnPot = state("select.${p}_turn_pot"),
+            turnPotOptions = options("select.${p}_turn_pot"),
+            tempMin = tempAttrs?.optInt("min", 40) ?: 40,
+            tempMax = tempAttrs?.optInt("max", 200) ?: 200,
+            timeMax = st("number.${p}_target_time")?.optJSONObject("attributes")?.optInt("max", 1440) ?: 1440,
+            targetTempEntityId = exists(tempEid),
+            targetTimeEntityId = exists("number.${p}_target_time"),
+            appointTimeEntityId = exists("number.${p}_appoint_time"),
+            foodQuantityEntityId = exists("select.${p}_food_quanty"),
+            preheatEntityId = exists("select.${p}_preheat_switch"),
+            turnPotEntityId = exists("select.${p}_turn_pot"),
+            startButtonId = exists("button.${p}_start_cook"),
+            pauseButtonId = exists("button.${p}_pause"),
+            resumeButtonId = exists("button.${p}_resume_cooking"),
+            cancelButtonId = exists("button.${p}_cancel_cooking")
+        )
+        if (data.status in setOf(0, 1, 6)) fryerPreheatSession = false
+        val withSession = data.copy(startedWithPreheat = fryerPreheatSession)
+        val ov = fryerOverride ?: return withSession
+        return when {
+            System.currentTimeMillis() > ov.untilMs || data.status in ov.expected -> {
+                fryerOverride = null   // HA đã xác nhận (hoặc quá hạn) → dùng dữ liệu thật
+                withSession
+            }
+            else -> withSession.copy(status = ov.status, leftMinutes = ov.leftMinutes ?: data.leftMinutes)
+        }
+    }
+
+    override suspend fun airFryerCommand(
+        command: shuzuko.home.domain.model.FryerCommand,
+        tempC: Int?,
+        minutes: Int?
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
+        val fryer = _airFryerDataFlow.value
+        val p = fryerPrefix
+        if (fryer == null || p == null) return@withContext Result.failure(IllegalStateException("Không tìm thấy nồi chiên trên Home Assistant"))
+        val button = when (command) {
+            shuzuko.home.domain.model.FryerCommand.START, shuzuko.home.domain.model.FryerCommand.PREHEAT -> fryer.startButtonId
+            shuzuko.home.domain.model.FryerCommand.PAUSE -> fryer.pauseButtonId
+            shuzuko.home.domain.model.FryerCommand.RESUME -> fryer.resumeButtonId
+            shuzuko.home.domain.model.FryerCommand.CANCEL -> fryer.cancelButtonId
+        } ?: return@withContext Result.failure(IllegalStateException("Nồi chiên không hỗ trợ lệnh này trên Home Assistant"))
+
+        if (command == shuzuko.home.domain.model.FryerCommand.START || command == shuzuko.home.domain.model.FryerCommand.PREHEAT) {
+            val preheatId = fryer.preheatEntityId
+            if (preheatId == null && command == shuzuko.home.domain.model.FryerCommand.PREHEAT) {
+                return@withContext Result.failure(IllegalStateException("Nồi chiên không hỗ trợ làm nóng trước trên Home Assistant"))
+            }
+            // 1) Nhiệt độ + thời gian trước (bỏ qua nếu không đổi để nồi không phải xử lý lệnh thừa)
+            if (tempC != null && fryer.targetTempEntityId != null && tempC != fryer.targetTempC) {
+                setNumberValue(fryer.targetTempEntityId, tempC.toDouble()).onFailure { return@withContext Result.failure(it) }
+            }
+            if (minutes != null && fryer.targetTimeEntityId != null && minutes != fryer.targetMinutes) {
+                setNumberValue(fryer.targetTimeEntityId, minutes.toDouble()).onFailure { return@withContext Result.failure(it) }
+            }
+            // 2) Chế độ làm nóng trước (select preheat_switch): nồi tự về "Null" sau mỗi lần bắt đầu, nên chỉ dùng
+            //    cho đúng một lần bấm. Phải CHỜ nồi xác nhận rồi mới bấm bắt đầu — bấm liền (~2s) thì nồi bỏ qua
+            //    chế độ làm nóng và nấu luôn (đã thấy trên lịch sử HA).
+            if (preheatId != null) {
+                val wantOn = command == shuzuko.home.domain.model.FryerCommand.PREHEAT
+                val isOn = fryer.preheat == "On"
+                if (wantOn != isOn) {
+                    val option = if (wantOn) "On" else (fryer.preheatOptions.firstOrNull { it == "Off" } ?: "Off")
+                    selectOption(preheatId, option).onFailure { return@withContext Result.failure(it) }
+                    val confirmed = waitForEntityState(preheatId, timeoutMs = 6000L) { state ->
+                        if (wantOn) state == "On" else state != "On"
                     }
+                    if (!confirmed) {
+                        return@withContext Result.failure(
+                            IllegalStateException("Nồi chưa nhận chế độ làm nóng trước, vui lòng thử lại")
+                        )
+                    }
+                    delay(1000L)
                 }
             }
         }
+        val result = pressButton(button)
+        if (result.isFailure) return@withContext result
 
-        return current.copy(
-            entityId = entityFound ?: current.entityId,
-            name = name,
-            connectedDevicesCount = devicesCount,
-            downloadSpeedMbps = dlSpeed,
-            uploadSpeedMbps = ulSpeed,
-            ipAddress = ip,
-            isOnline = true
+        val (status, expected) = when (command) {
+            shuzuko.home.domain.model.FryerCommand.START -> 4 to setOf(4, 5)
+            shuzuko.home.domain.model.FryerCommand.PREHEAT -> 5 to setOf(5, 7, 4)
+            shuzuko.home.domain.model.FryerCommand.RESUME -> 4 to setOf(4, 5)
+            shuzuko.home.domain.model.FryerCommand.PAUSE -> 2 to setOf(2, 8, 9)
+            shuzuko.home.domain.model.FryerCommand.CANCEL -> 1 to setOf(0, 1)
+        }
+        when (command) {
+            shuzuko.home.domain.model.FryerCommand.PREHEAT -> fryerPreheatSession = true
+            shuzuko.home.domain.model.FryerCommand.START, shuzuko.home.domain.model.FryerCommand.CANCEL -> fryerPreheatSession = false
+            else -> Unit
+        }
+        val left = if (command == shuzuko.home.domain.model.FryerCommand.START || command == shuzuko.home.domain.model.FryerCommand.PREHEAT) minutes ?: fryer.targetMinutes else null
+        fryerOverride = FryerOverride(status, expected, left, System.currentTimeMillis() + 25_000L)
+        _airFryerDataFlow.value = buildAirFryer(p)
+
+        // Buộc xiaomi_miot đọc lại nồi ngay thay vì chờ chu kỳ hỏi định kỳ (~20s)
+        val refreshIds = listOf("sensor.${p}_air_fryer", "sensor.${p}_left_time", "sensor.${p}_appoint_time_left")
+            .filter { fryerStates.containsKey(it) }
+        repoScope.launch {
+            for (waitMs in listOf(1000L, 1500L, 2500L, 4000L)) {
+                delay(waitMs)
+                if (fryerOverride == null) break
+                requestEntityRefresh(refreshIds)
+            }
+            if (!isRealtimeActive) syncAll(force = true)
+        }
+        result
+    }
+
+    /** Đọc trạng thái hiện tại của một thực thể trên HA (null nếu lỗi). */
+    private fun fetchEntityState(entityId: String): String? {
+        val config = _configFlow.value ?: preferencesManager.haConfigFlow.value ?: return null
+        return try {
+            val request = Request.Builder()
+                .url("${normalizeUrl(config.serverUrl)}/api/states/$entityId")
+                .header("Authorization", "Bearer ${config.accessToken.trim()}")
+                .get()
+                .build()
+            client.newCall(request).execute().use { r ->
+                if (!r.isSuccessful) null else JSONObject(r.body?.string().orEmpty()).optString("state")
+            }
+        } catch (_: Exception) { null }
+    }
+
+    /** Buộc HA đọc lại thực thể và chờ tới khi trạng thái thoả [accept] (hoặc hết thời gian). */
+    private suspend fun waitForEntityState(entityId: String, timeoutMs: Long, accept: (String) -> Boolean): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            delay(600L)
+            requestEntityRefresh(listOf(entityId))
+            val state = fetchEntityState(entityId) ?: continue
+            if (accept(state)) return true
+        }
+        return false
+    }
+
+    /** Gọi homeassistant.update_entity để integration đọc lại thiết bị ngay (kết quả về qua WebSocket). */
+    private fun requestEntityRefresh(entityIds: List<String>) {
+        if (entityIds.isEmpty()) return
+        val config = _configFlow.value ?: preferencesManager.haConfigFlow.value ?: return
+        try {
+            val body = JSONObject().apply { put("entity_id", JSONArray(entityIds)) }
+                .toString().toRequestBody("application/json".toMediaType())
+            val request = Request.Builder()
+                .url("${normalizeUrl(config.serverUrl)}/api/services/homeassistant/update_entity")
+                .header("Authorization", "Bearer ${config.accessToken.trim()}")
+                .post(body)
+                .build()
+            client.newCall(request).execute().close()
+        } catch (_: Exception) {}
+    }
+
+    /** Cập nhật realtime một thực thể của nồi chiên; trả true nếu thuộc nồi chiên. */
+    private fun handleFryerRealtime(entityId: String, newState: JSONObject): Boolean {
+        val p = fryerPrefix ?: return false
+        val obj = entityId.substringAfter(".")
+        if (!obj.startsWith(p + "_") && obj != p) return false
+        fryerStates[entityId] = newState
+        _airFryerDataFlow.value = buildAirFryer(p)
+        return true
+    }
+
+    /**
+     * Router Xiaomi qua integration MiWiFi: tiền tố lấy từ sensor.miwifi_<mac>_devices.
+     * Thiết bị đang kết nối lấy từ device_tracker.miwifi_* có trạng thái "home".
+     */
+    private fun parseRouterFromJson(jsonArray: JSONArray): RouterData? {
+        val byId = HashMap<String, JSONObject>()
+        var prefix: String? = null
+        for (i in 0 until jsonArray.length()) {
+            val e = jsonArray.optJSONObject(i) ?: continue
+            val eid = e.optString("entity_id", "")
+            byId[eid] = e
+            if (prefix == null && eid.startsWith("sensor.miwifi_") && eid.endsWith("_devices")) {
+                prefix = eid.removePrefix("sensor.").removeSuffix("_devices")
+            }
+        }
+        val p = prefix ?: return null
+        fun state(eid: String): String? = byId[eid]?.optString("state")?.takeIf { it.isNotBlank() && it != "unavailable" && it != "unknown" }
+        fun int(eid: String): Int? = state(eid)?.toDoubleOrNull()?.toInt()
+        fun dbl(eid: String): Double? = state(eid)?.toDoubleOrNull()
+        fun onOff(eid: String): Boolean? = state(eid)?.let { it.equals("on", true) }
+        fun exists(eid: String): String? = if (byId.containsKey(eid)) eid else null
+
+        val topo = byId["sensor.miwifi_topology"]?.optJSONObject("attributes")?.optJSONObject("graph")
+        val routerName = topo?.optString("name")?.takeIf { it.isNotBlank() }
+        val hardware = topo?.optString("hardware")?.takeIf { it.isNotBlank() }
+        val lanIp = topo?.optString("ip")?.takeIf { it.isNotBlank() }
+        val firmware = byId["update.${p}_firmware_update"]?.optJSONObject("attributes")?.optString("installed_version")?.takeIf { it.isNotBlank() }
+
+        val clients = byId.values
+            .filter { it.optString("entity_id").startsWith("device_tracker.miwifi_") && it.optString("state") == "home" }
+            .mapNotNull { t ->
+                val a = t.optJSONObject("attributes") ?: return@mapNotNull null
+                RouterClient(
+                    name = a.optString("friendly_name").ifBlank { a.optString("mac") },
+                    ip = a.optString("ip"),
+                    mac = a.optString("mac"),
+                    connection = a.optString("connection"),
+                    onlineFor = a.optString("online")
+                )
+            }
+            .sortedBy { it.name.lowercase() }
+
+        return RouterData(
+            isFound = true,
+            name = routerName ?: "Router Xiaomi",
+            model = hardware,
+            isOnline = onOff("binary_sensor.${p}_state"),
+            isWanUp = onOff("binary_sensor.${p}_wan_state") ?: onOff("binary_sensor.${p}_wan_link"),
+            devicesTotal = int("sensor.${p}_devices"),
+            devices24g = int("sensor.${p}_devices_2_4g"),
+            devices5g = int("sensor.${p}_devices_5g"),
+            devicesLan = int("sensor.${p}_devices_lan"),
+            downloadMbps = dbl("sensor.${p}_wan_download_speed"),
+            uploadMbps = dbl("sensor.${p}_wan_upload_speed"),
+            uptime = state("sensor.${p}_uptime"),
+            wanIp = state("sensor.${p}_wan_ip_address"),
+            lanIp = lanIp,
+            firmware = firmware,
+            memoryUsagePercent = int("sensor.${p}_memory_usage"),
+            wifi24On = onOff("switch.${p}_wifi_2_4g"),
+            wifi5On = onOff("switch.${p}_wifi_5g"),
+            ledOn = onOff("light.${p}_led"),
+            wifi24EntityId = exists("switch.${p}_wifi_2_4g"),
+            wifi5EntityId = exists("switch.${p}_wifi_5g"),
+            ledEntityId = exists("light.${p}_led"),
+            rebootButtonId = exists("button.${p}_reboot"),
+            clients = clients
         )
     }
 
@@ -2145,6 +2431,17 @@ class HomeAssistantRepositoryImpl(
         return shuzuko.home.domain.model.ElectricityCalculator.calculateCost(kwh, config)
     }
 
+    /** Tính lại tiền điện từng ngày theo luỹ kế tháng (tháng hiện tại dựa vào tổng tháng từ cảm biến). */
+    private fun withTierCosts(records: List<DailyEnergyRecord>): List<DailyEnergyRecord> {
+        val currentMonth = SimpleDateFormat("yyyy-MM", Locale.getDefault()).format(Date())
+        return shuzuko.home.domain.model.ElectricityCalculator.withMonthlyCosts(
+            records,
+            preferencesManager.electricPricingFlow.value,
+            currentMonth,
+            _powerMeterDataFlow.value?.monthKwh ?: 0.0
+        )
+    }
+
     private fun calculateDailyCost(todayKwh: Double, monthKwh: Double, monthCost: Long): Long {
         val config = preferencesManager.electricPricingFlow.value
         return shuzuko.home.domain.model.ElectricityCalculator.calculateDailyCost(todayKwh, monthKwh, monthCost, config)
@@ -2152,6 +2449,7 @@ class HomeAssistantRepositoryImpl(
 
     override suspend fun updateElectricityPricing(config: shuzuko.home.domain.model.ElectricityPricingConfig) = withContext(Dispatchers.IO) {
         preferencesManager.saveElectricPricingConfig(config)
+        cloudStore?.savePricing(config)
 
         // 1. Cập nhật lại chi phí trên dữ liệu công tơ điện hiện tại
         val currentP = _powerMeterDataFlow.value
@@ -2169,9 +2467,7 @@ class HomeAssistantRepositoryImpl(
         // 2. Cập nhật lại chi phí trên lịch sử ngày
         val currentHistory = _dailyEnergyHistoryFlow.value
         if (currentHistory.isNotEmpty()) {
-            val updatedHistory = currentHistory.map { record ->
-                record.copy(costVnd = calculateEstimatedElectricCost(record.kwhUsed))
-            }
+            val updatedHistory = withTierCosts(currentHistory)
             _dailyEnergyHistoryFlow.value = updatedHistory
             preferencesManager.saveCachedDailyEnergyHistory(updatedHistory)
         }
@@ -2540,7 +2836,7 @@ class HomeAssistantRepositoryImpl(
                     }
                 }
 
-                val formatted = formatDayLabels(parsedRecords.sortedByDescending { it.date })
+                val formatted = withTierCosts(formatDayLabels(parsedRecords.sortedByDescending { it.date }))
                 _dailyEnergyHistoryFlow.value = formatted
                 preferencesManager.saveCachedDailyEnergyHistory(formatted)
 
@@ -2583,33 +2879,31 @@ class HomeAssistantRepositoryImpl(
         }
     }
 
+    /**
+     * Lịch sử cân từ Home Assistant: lấy lịch sử THẬT của từng chỉ số (cân nặng, điểm, mỡ, BCM, ECW, ICW...),
+     * mỗi ngày một bản ghi với giá trị CUỐI CÙNG trong ngày (bodymiscale tính lại nhiều lần mỗi lần cân).
+     * Chỉ số không có dữ liệu → 0 (giao diện hiểu là "không có"), tuyệt đối không tự ước tính.
+     */
     private suspend fun fetchScaleHistoryFromHa(
         cleanUrl: String,
         cleanToken: String,
-        weightEntityId: String,
-        scoreEntityId: String? = null,
-        fatEntityId: String? = null,
-        bmrEntityId: String? = null,
+        metricEntityIds: Map<String, String>,
         days: Int = 90
     ): List<shuzuko.home.domain.model.ScaleWeightRecord> = withContext(Dispatchers.IO) {
         try {
-            val calStart = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
-                add(Calendar.DAY_OF_YEAR, -days)
-            }
-            val calEnd = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
-                add(Calendar.DAY_OF_YEAR, 1)
-            }
+            val weightEid = metricEntityIds["weight"] ?: return@withContext emptyList()
+            val metricByEid = metricEntityIds.entries.associate { (metric, eid) -> eid.lowercase() to metric }
+
             val isoFormatter = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
                 timeZone = TimeZone.getTimeZone("UTC")
             }
+            val calStart = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { add(Calendar.DAY_OF_YEAR, -days) }
+            val calEnd = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { add(Calendar.DAY_OF_YEAR, 1) }
             val isoStart = isoFormatter.format(calStart.time)
-            val isoEnd = isoFormatter.format(calEnd.time)
-            val encodedEnd = URLEncoder.encode(isoEnd, "UTF-8")
-
-            val targetEids = listOfNotNull(weightEntityId, scoreEntityId, fatEntityId, bmrEntityId).distinct().joinToString(",")
-            val historyUrl = "$cleanUrl/api/history/period/$isoStart?filter_entity_id=$targetEids&end_time=$encodedEnd"
+            val encodedEnd = URLEncoder.encode(isoFormatter.format(calEnd.time), "UTF-8")
+            val targetEids = metricEntityIds.values.distinct().joinToString(",")
             val request = Request.Builder()
-                .url(historyUrl)
+                .url("$cleanUrl/api/history/period/$isoStart?filter_entity_id=$targetEids&end_time=$encodedEnd")
                 .header("Authorization", "Bearer $cleanToken")
                 .header("Content-Type", "application/json")
                 .get()
@@ -2621,110 +2915,74 @@ class HomeAssistantRepositoryImpl(
             val labelFormat = SimpleDateFormat("d/M", Locale.getDefault())
             val fullTimeFormat = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
 
-            val scoresByDay = mutableMapOf<String, Int>()
-            val fatsByDay = mutableMapOf<String, Double>()
-            val bmrsByDay = mutableMapOf<String, Int>()
-            val weightsList = mutableListOf<Triple<Date, Double, JSONObject>>()
+            // metric -> (ngày -> (thời điểm, giá trị)) — giữ giá trị muộn nhất trong ngày
+            val latest = mutableMapOf<String, MutableMap<String, Pair<Date, String>>>()
 
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@withContext emptyList()
-                val body = response.body?.string().orEmpty()
-                val outerArray = JSONArray(body)
-
+                val outerArray = JSONArray(response.body?.string().orEmpty())
                 for (a in 0 until outerArray.length()) {
                     val arr = outerArray.optJSONArray(a) ?: continue
                     for (i in 0 until arr.length()) {
                         val stateObj = arr.optJSONObject(i) ?: continue
-                        val eid = stateObj.optString("entity_id", "").lowercase()
+                        val metric = metricByEid[stateObj.optString("entity_id", "").lowercase()] ?: continue
                         val stateStr = stateObj.optString("state", "")
-                        val stateNum = stateStr.toDoubleOrNull() ?: continue
-
-                        val rawDateStr = stateObj.optString("last_changed").takeIf { it.isNotBlank() }
-                            ?: stateObj.optString("last_updated").takeIf { it.isNotBlank() }
-                            ?: continue
+                        if (stateStr.isBlank() || stateStr == "unavailable" || stateStr == "unknown") continue
+                        val rawDate = stateObj.optString("last_changed").takeIf { it.isNotBlank() }
+                            ?: stateObj.optString("last_updated").takeIf { it.isNotBlank() } ?: continue
                         val date = try {
-                            val cleanDate = if (rawDateStr.length >= 19) rawDateStr.substring(0, 19) else rawDateStr
-                            isoParser.parse(cleanDate)
+                            isoParser.parse(if (rawDate.length >= 19) rawDate.substring(0, 19) else rawDate)
                         } catch (_: Exception) { null } ?: continue
-
+                        val dayMap = latest.getOrPut(metric) { mutableMapOf() }
                         val dayKey = labelFormat.format(date)
-
-                        if (eid == scoreEntityId?.lowercase() || eid.contains("body_score") || eid.contains("score")) {
-                            scoresByDay[dayKey] = stateNum.toInt()
-                        } else if (eid == fatEntityId?.lowercase() || (eid.contains("fat") && !eid.contains("visceral"))) {
-                            fatsByDay[dayKey] = stateNum
-                        } else if (eid == bmrEntityId?.lowercase() || eid.contains("bmr") || eid.contains("basal")) {
-                            bmrsByDay[dayKey] = Math.round(stateNum).toInt()
-                        } else if (eid == weightEntityId.lowercase() || eid.contains("weight")) {
-                            if (stateNum in 20.0..250.0) {
-                                val attrs = stateObj.optJSONObject("attributes") ?: JSONObject()
-                                weightsList.add(Triple(date, stateNum, attrs))
-                            }
-                        }
+                        val prev = dayMap[dayKey]
+                        if (prev == null || !date.before(prev.first)) dayMap[dayKey] = date to stateStr
                     }
                 }
             }
 
-            val records = mutableListOf<shuzuko.home.domain.model.ScaleWeightRecord>()
-            for ((date, weight, attrs) in weightsList) {
-                val dateLabel = labelFormat.format(date)
-                val fullTime = fullTimeFormat.format(date)
-                val roundedWeight = Math.round(weight * 10.0) / 10.0
+            fun num(metric: String, day: String): Double? = latest[metric]?.get(day)?.second?.toDoubleOrNull()
+            fun r1(v: Double) = Math.round(v * 10.0) / 10.0
+            fun r2(v: Double) = Math.round(v * 100.0) / 100.0
 
-                val heightM = 1.69
-                val rawBmi = attrs.optDouble("bmi", roundedWeight / (heightM * heightM))
-                val bmi = Math.round(rawBmi * 10.0) / 10.0
-                val rawFat = fatsByDay[dateLabel] ?: attrs.optDouble("body_fat", 7.1)
-                val bodyFat = Math.round(rawFat * 10.0) / 10.0
-                val muscle = Math.round(attrs.optDouble("muscle_mass", roundedWeight * 0.88) * 10.0) / 10.0
-                val skeletalMuscle = Math.round(attrs.optDouble("skeletal_muscle_mass", roundedWeight * 0.49) * 10.0) / 10.0
-                val bodyCell = Math.round(attrs.optDouble("body_cell_mass", roundedWeight * 0.62) * 100.0) / 100.0
-                val water = Math.round(attrs.optDouble("water", 67.9) * 10.0) / 10.0
-                val visceral = attrs.optInt("visceral_fat", 1)
-                val metabolicAge = attrs.optInt("metabolic_age", 19)
-                val bone = Math.round(attrs.optDouble("bone_mass", 2.6) * 10.0) / 10.0
-                val protein = Math.round(attrs.optDouble("protein", 19.8) * 10.0) / 10.0
-                val heartRate = attrs.optInt("heart_rate", 78)
-                val bmr = bmrsByDay[dateLabel] ?: attrs.optInt("bmr", attrs.optInt("basal_metabolism", 1411))
-                val rawEcwTbw = attrs.optDouble("ecw_tbw_ratio", 0.39)
-                val ecwTbw = if (rawEcwTbw > 1.0) Math.round(rawEcwTbw * 10.0) / 10.0 else Math.round(rawEcwTbw * 1000.0) / 10.0
-                val score = scoresByDay[dateLabel] ?: attrs.optInt("body_score", if (bmi in 18.5..24.0) 85 else 82)
-                val fatFree = Math.round((roundedWeight * (1.0 - (bodyFat / 100.0))) * 10.0) / 10.0
-                val (_, typeVi) = shuzuko.home.domain.model.normalizeBodyType(
-                    attrs.optString("body_type", "Lean"),
-                    bmi,
-                    bodyFat
-                )
-
-                records.add(
-                    shuzuko.home.domain.model.ScaleWeightRecord(
-                        dateLabel = dateLabel,
-                        weightKg = roundedWeight,
-                        timestamp = date.time,
-                        fullTime = fullTime,
-                        bmi = bmi,
-                        bodyFatPercentage = bodyFat,
-                        muscleMassKg = muscle,
-                        bodyScore = score,
-                        bodyWaterPercentage = water,
-                        visceralFatRating = visceral,
-                        metabolicAge = metabolicAge,
-                        skeletalMuscleMassKg = skeletalMuscle,
-                        bodyCellMassKg = bodyCell,
-                        boneMineralMassKg = bone,
-                        proteinPercentage = protein,
-                        fatFreeBodyWeightKg = fatFree,
-                        heartRateBpm = heartRate,
-                        ecwTbwRatio = ecwTbw,
-                        bmrKcal = bmr,
-                        bodyTypeVi = typeVi
-                    )
+            val weights = latest["weight"].orEmpty()
+            val records = weights.mapNotNull { (day, entry) ->
+                val (date, weightStr) = entry
+                val weight = weightStr.toDoubleOrNull()?.takeIf { it in 20.0..250.0 } ?: return@mapNotNull null
+                val roundedWeight = r1(weight)
+                val bmi = r1(num("bmi", day) ?: (roundedWeight / (1.69 * 1.69)))
+                val bodyFat = num("fat", day)?.let(::r1) ?: 0.0
+                val ecwTbwRaw = num("ecwTbw", day)
+                val bodyTypeRaw = latest["bodyType"]?.get(day)?.second
+                val (_, typeVi) = shuzuko.home.domain.model.normalizeBodyType(bodyTypeRaw, bmi, bodyFat)
+                shuzuko.home.domain.model.ScaleWeightRecord(
+                    dateLabel = day,
+                    weightKg = roundedWeight,
+                    timestamp = date.time,
+                    fullTime = fullTimeFormat.format(date),
+                    bmi = bmi,
+                    bodyFatPercentage = bodyFat,
+                    muscleMassKg = num("muscle", day)?.let(::r1) ?: 0.0,
+                    bodyScore = num("score", day)?.let { Math.round(it).toInt() } ?: 0,
+                    bodyWaterPercentage = num("water", day)?.let(::r1) ?: 0.0,
+                    visceralFatRating = num("visceral", day)?.let { Math.round(it).toInt() } ?: 0,
+                    metabolicAge = num("metabolicAge", day)?.let { Math.round(it).toInt() } ?: 0,
+                    skeletalMuscleMassKg = num("skeletal", day)?.let(::r1) ?: 0.0,
+                    bodyCellMassKg = num("bcm", day)?.let(::r2) ?: 0.0,
+                    boneMineralMassKg = num("bone", day)?.let(::r1) ?: 0.0,
+                    proteinPercentage = num("protein", day)?.let(::r1) ?: 0.0,
+                    fatFreeBodyWeightKg = num("lean", day)?.let(::r1)
+                        ?: if (bodyFat > 0.0) r1(roundedWeight * (1.0 - bodyFat / 100.0)) else 0.0,
+                    heartRateBpm = num("heart", day)?.let { Math.round(it).toInt() } ?: 0,
+                    ecwTbwRatio = ecwTbwRaw?.let { if (it > 1.0) r1(it) else r1(it * 100.0) } ?: 0.0,
+                    extracellularWaterKg = num("ecw", day)?.let(::r2) ?: 0.0,
+                    intracellularWaterKg = num("icw", day)?.let(::r2) ?: 0.0,
+                    bmrKcal = num("bmr", day)?.let { Math.round(it).toInt() } ?: 0,
+                    bodyTypeVi = typeVi
                 )
             }
 
-            records.sortedBy { it.timestamp }
-                .distinctBy { it.dateLabel }
-                .takeLast(60)
+            records.sortedBy { it.timestamp }.takeLast(60)
         } catch (_: Exception) {
             emptyList()
         }
@@ -2950,6 +3208,12 @@ class HomeAssistantRepositoryImpl(
         // Bỏ qua nếu là thực thể không có entity_id
         if (entityId.isBlank()) return
 
+        // Nồi chiên: cập nhật riêng (thời gian còn lại, trạng thái nấu...) rồi thôi
+        if (handleFryerRealtime(newState.optString("entity_id", ""), newState)) return
+
+        // Chỉ nhận sự kiện từ đúng entity đã nhận diện ở lần đồng bộ đầy đủ; nếu chưa biết thì giữ hành vi dò tìm cũ
+        fun isKnownOrUnset(knownId: String?) = knownId.isNullOrBlank() || knownId.equals(entityId, ignoreCase = true)
+
 
         // 1. Switch / Valve / Button (Các công tắc và tính năng Aptomat)
         val isSelfTest = entityId.contains("self_test") || entityId.contains("zijian") || entityId.contains("zi_jian") ||
@@ -3075,7 +3339,8 @@ class HomeAssistantRepositoryImpl(
                     entityId.contains("setting") || fnLower.contains("setting") ||
                     entityId.contains("_set")
 
-            if (!isAuxBreaker) {
+            // Chỉ công tắc aptomat chính mới được cập nhật trạng thái cấp điện (không phải ổ cắm/công tắc khác trong nhà)
+            if (!isAuxBreaker && isKnownOrUnset(current.switchEntityId)) {
                 val isOn = stateStr.equals("on", true) || stateStr.equals("open", true)
                 updated = updated.copy(
                     isSwitchOn = isOn,
@@ -3191,7 +3456,7 @@ class HomeAssistantRepositoryImpl(
                         unit.equals("V", true) || unit.equals("A", true) || unit.equals("mA", true) ||
                         unit.equals("°c", true) || unit.equals("c", true)
 
-                if (!isExcludedFromPower && (isPowerUnit || isPowerClass || isPowerName)) {
+                if (!isExcludedFromPower && (isPowerUnit || isPowerClass || isPowerName) && isKnownOrUnset(breakerPowerEntityId)) {
                     val watts = if (unit.equals("kW", true)) stateNum * 1000.0 else stateNum
                     if (watts >= 0) {
                         updated = updated.copy(
@@ -3219,7 +3484,9 @@ class HomeAssistantRepositoryImpl(
                         val isMonthHelper = entityId.contains("dien_thang_nay") || entityId.contains("thang_nay") || entityId.contains("monthly") || entityId.contains("month") ||
                                 fnLower.contains("tháng này") || fnLower.contains("thang nay") || fnLower.contains("tháng") || fnLower.contains("thang")
 
-                        if (isTodayHelper) {
+                        val todayEnergyId = current.todayEnergyEntityId ?: lastDetectedTodayEntityId
+                        val totalEnergyId = current.energyEntityId ?: lastDetectedEnergyEntityId
+                        if (isTodayHelper && isKnownOrUnset(todayEnergyId)) {
                             hasTodayUtilityHelper = true
                             val monthCost = updated.estimatedCostVnd
                             val todayCost = calculateDailyCost(kwh, updated.monthKwh, monthCost)
@@ -3229,7 +3496,7 @@ class HomeAssistantRepositoryImpl(
                                 todayCostVnd = todayCost
                             )
                             hasRelevantChange = true
-                        } else if (isMonthHelper) {
+                        } else if (isMonthHelper && isKnownOrUnset(breakerMonthEntityId)) {
                             hasMonthUtilityHelper = true
                             val monthCost = calculateEstimatedElectricCost(kwh)
                             val todayCost = calculateDailyCost(updated.todayKwh, kwh, monthCost)
@@ -3239,7 +3506,7 @@ class HomeAssistantRepositoryImpl(
                                 todayCostVnd = todayCost
                             )
                             hasRelevantChange = true
-                        } else {
+                        } else if (!isTodayHelper && !isMonthHelper && isKnownOrUnset(totalEnergyId)) {
                             // Total cumulative energy meter (vd 1010.60 kWh)
                             val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
                             val currentMonthStr = SimpleDateFormat("yyyy-MM", Locale.getDefault()).format(Date())
@@ -3279,7 +3546,7 @@ class HomeAssistantRepositoryImpl(
                 val isVoltageName = entityId.contains("voltage") || fnLower.contains("voltage") || entityId.contains("dien_ap")
                 val isExcludedFromVoltage = unit.equals("W", true) || unit.equals("A", true) || unit.equals("mA", true) || unit.equals("kWh", true)
 
-                if (!isExcludedFromVoltage && (isVoltageUnit || isVoltageClass || isVoltageName)) {
+                if (!isExcludedFromVoltage && (isVoltageUnit || isVoltageClass || isVoltageName) && isKnownOrUnset(breakerVoltageEntityId)) {
                     val normalizedV = if (stateNum > 1000.0) stateNum / 10.0 else stateNum
                     updated = updated.copy(voltage = normalizedV)
                     hasRelevantChange = true
@@ -3293,7 +3560,7 @@ class HomeAssistantRepositoryImpl(
                 val isExcludedFromCurrent = unit.equals("mA", true) || unit.equals("W", true) || unit.equals("V", true) || unit.equals("kWh", true) ||
                         entityId.contains("loudian") || fnLower.contains("loudian") || entityId.contains("leakage") || fnLower.contains("leakage")
 
-                if (!isExcludedFromCurrent && (isCurrentUnit || isCurrentClass || isCurrentName)) {
+                if (!isExcludedFromCurrent && (isCurrentUnit || isCurrentClass || isCurrentName) && isKnownOrUnset(breakerCurrentEntityId)) {
                     val normalizedI = if (stateNum > 100.0) stateNum / 1000.0 else stateNum
                     updated = updated.copy(currentAmps = normalizedI)
                     hasRelevantChange = true
@@ -3303,7 +3570,7 @@ class HomeAssistantRepositoryImpl(
                 val isLeakageUnit = unit.equals("mA", true)
                 val isLeakageName = entityId.contains("loudian") || fnLower.contains("loudian") ||
                         entityId.contains("leakage") || fnLower.contains("leakage")
-                if (isLeakageUnit || isLeakageName) {
+                if ((isLeakageUnit || isLeakageName) && isKnownOrUnset(breakerLeakageEntityId)) {
                     updated = updated.copy(leakageCurrentMa = stateNum)
                     hasRelevantChange = true
                 }
@@ -3315,7 +3582,9 @@ class HomeAssistantRepositoryImpl(
                 val isTempClass = deviceClass == "temperature"
                 val isTempName = entityId.contains("temperature") || fnLower.contains("temperature") || entityId.contains("nhiet_do")
 
-                if (isSpecificBreakerTemp) {
+                if (!isKnownOrUnset(breakerTempEntityId)) {
+                    // Cảm biến nhiệt độ của thiết bị khác → bỏ qua
+                } else if (isSpecificBreakerTemp) {
                     updated = updated.copy(temperatureC = stateNum)
                     hasRelevantChange = true
                 } else if (isTempUnit || isTempClass || isTempName) {
@@ -3351,6 +3620,7 @@ class HomeAssistantRepositoryImpl(
                     ?: currentItem.colorMode
 
                 currentLights[existingIdx] = currentItem.copy(
+                    isAvailable = !stateStr.equals("unavailable", true),
                     isOn = isOn,
                     brightness = if (isOn) (brightnessVal ?: (if (currentItem.brightness > 0.05f) currentItem.brightness else 0.8f)) else 0.0f,
                     rgbColor = newRgb,
