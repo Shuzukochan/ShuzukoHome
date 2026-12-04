@@ -35,8 +35,9 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("release")
+            // R8: rút gọn mã + tài nguyên, giảm mạnh dung lượng AAB (material-icons-extended rất nặng)
             optimization {
-                enable = false
+                enable = true
             }
         }
     }
