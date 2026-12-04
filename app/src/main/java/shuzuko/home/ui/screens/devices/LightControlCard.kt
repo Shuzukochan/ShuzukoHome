@@ -142,6 +142,7 @@ fun LightControlCard(
 
                 Switch(
                     checked = light.isOn,
+                    enabled = light.isAvailable,
                     onCheckedChange = { turnOn ->
                         if (turnOn) {
                             val b = if (localBrightness > 0.05f) localBrightness else lastNonZeroBrightness
@@ -183,8 +184,8 @@ fun LightControlCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = light.room,
-                    color = textSecondary,
+                    text = if (light.isAvailable) light.room else "Mất kết nối",
+                    color = if (light.isAvailable) textSecondary else EnergyAmber,
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -236,7 +237,7 @@ fun LightControlCard(
                                 onBrightnessChange(localBrightness)
                             }
                         },
-                        enabled = true,
+                        enabled = light.isAvailable,
                         modifier = Modifier.weight(1f),
                         colors = SliderDefaults.colors(
                             thumbColor = if (light.isOn || localBrightness > 0f) CyanNeon else textSecondary,
@@ -269,8 +270,12 @@ fun LightControlCard(
                         fontSize = 11.sp
                     )
                     Text(
-                        text = if (light.isOn) "BẬT" else "TẮT",
-                        color = if (light.isOn) ElectricBlue else textSecondary,
+                        text = when {
+                            !light.isAvailable -> "--"
+                            light.isOn -> "BẬT"
+                            else -> "TẮT"
+                        },
+                        color = if (!light.isAvailable) EnergyAmber else if (light.isOn) ElectricBlue else textSecondary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )

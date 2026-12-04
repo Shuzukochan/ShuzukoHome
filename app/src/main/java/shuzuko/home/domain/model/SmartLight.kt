@@ -17,5 +17,6 @@ data class SmartLight(
     val rgbColor: List<Int>? = null,
     val supportsColorTemp: Boolean = false,
     val supportsRgb: Boolean = false,
-    val colorMode: String? = null
+    val colorMode: String? = null,
+    val isAvailable: Boolean = true   // false khi Home Assistant báo "unavailable" (mất kết nối với đèn)
 )

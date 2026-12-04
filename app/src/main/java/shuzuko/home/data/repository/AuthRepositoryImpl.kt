@@ -12,12 +12,16 @@ import com.google.firebase.auth.userProfileChangeRequest
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 import shuzuko.home.data.local.PreferencesManager
+import shuzuko.home.data.remote.UserCloudStore
 import shuzuko.home.domain.model.HomeAssistantConfig
 import shuzuko.home.domain.model.OtpSendResult
 import shuzuko.home.domain.model.User
@@ -26,6 +30,7 @@ import java.util.concurrent.TimeUnit
 
 class AuthRepositoryImpl(
     private val preferencesManager: PreferencesManager,
+    private val cloudStore: UserCloudStore? = null,
     private val firebaseAuth: FirebaseAuth = FirebaseAuth.getInstance(),
     private val firestore: FirebaseFirestore = try {
         FirebaseFirestore.getInstance(FirebaseApp.getInstance(), "shuzukodatabase")
@@ -47,6 +52,17 @@ class AuthRepositoryImpl(
         val phone = fbUser?.phoneNumber ?: currentUser?.phoneNumber ?: ""
         if (!uid.isNullOrBlank() && !name.isNullOrBlank()) {
             syncUserToFirestore(uid, phone, name)
+        }
+        // Người dùng cũ đã cài đặt trước khi có tính năng lưu cloud → đẩy cài đặt trên máy lên tài khoản,
+        // nhưng CHỈ khi cloud chưa có (tránh máy cũ ghi đè cài đặt mới hơn từ máy khác)
+        val store = cloudStore
+        if (fbUser != null && store != null) {
+            CoroutineScope(Dispatchers.IO).launch {
+                val cloud = store.load(fbUser.uid) ?: return@launch
+                val localHa = preferencesManager.haConfigFlow.value
+                if (cloud.haConfig == null && localHa?.isConnected == true) store.saveHaConfig(localHa)
+                if (cloud.pricing == null) store.savePricing(preferencesManager.electricPricingFlow.value)
+            }
         }
     }
 
@@ -135,6 +151,15 @@ class AuthRepositoryImpl(
             // Đồng bộ sang Cloud Firestore nếu đã có tên
             if (!existingName.isNullOrBlank()) {
                 syncUserToFirestore(fbUser.uid, fbUser.phoneNumber ?: "", existingName)
+            }
+
+            // Khôi phục cài đặt theo tài khoản (trước khi vào màn hình chính để không bị nháy):
+            // giá điện trước, để lần đồng bộ HA đầu tiên đã tính tiền theo đúng chế độ giá
+            cloudStore?.load(fbUser.uid)?.let { cloud ->
+                cloud.pricing?.let { preferencesManager.saveElectricPricingConfig(it) }
+                if (preferencesManager.haConfigFlow.value?.isConnected != true) {
+                    cloud.haConfig?.let { preferencesManager.saveHaConfig(it) }
+                }
             }
 
             val user = User(

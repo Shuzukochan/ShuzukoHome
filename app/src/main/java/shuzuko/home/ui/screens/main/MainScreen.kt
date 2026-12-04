@@ -24,7 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MonitorWeight
 import androidx.compose.material.icons.rounded.Settings
@@ -32,6 +31,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,15 +53,17 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import shuzuko.home.ShuzukoApplication
 import shuzuko.home.domain.model.AppThemeMode
-import shuzuko.home.ui.screens.devices.DevicesScreen
+import shuzuko.home.ui.components.HaConnectPrompt
+import shuzuko.home.ui.screens.dashboard.DashboardScreen
+import shuzuko.home.ui.screens.settings.NetworkScreen
 import shuzuko.home.ui.screens.health.ScaleScreen
 import shuzuko.home.ui.screens.home.HomeScreen
 import shuzuko.home.ui.screens.settings.SettingsScreen
 import shuzuko.home.ui.theme.ElectricBlue
 
 enum class MainTab(val title: String, val icon: ImageVector) {
-    HOME("Điện năng", Icons.Rounded.Bolt),
-    DEVICES("Thiết bị", Icons.Rounded.Devices),
+    DASHBOARD("Trang chủ", Icons.Rounded.Home),
+    ENERGY("Điện năng", Icons.Rounded.Bolt),
     HEALTH("Sức khỏe", Icons.Rounded.MonitorWeight),
     SETTINGS("Cài đặt", Icons.Rounded.Settings)
 }
@@ -68,21 +73,50 @@ fun MainScreen(
     onLogout: () -> Unit
 ) {
     val authRepo = ShuzukoApplication.instance.authRepository
+    val haRepo = ShuzukoApplication.instance.homeAssistantRepository
     val prefs = ShuzukoApplication.instance.preferencesManager
     val scope = rememberCoroutineScope()
 
     val user by authRepo.getCurrentUser().collectAsState(initial = null)
-    val haConfig by authRepo.getSavedHaConfig().collectAsState(initial = null)
+    // Đọc trực tiếp StateFlow để có giá trị ngay khung hình đầu (tránh nháy màn hình "chưa kết nối")
+    val haConfig by prefs.haConfigFlow.collectAsState()
     val themeMode by prefs.themeModeFlow.collectAsState()
+    val isHaConnected = haConfig?.let { it.isConnected && it.serverUrl.isNotBlank() } == true
 
-    var selectedTab by remember { mutableStateOf(MainTab.HOME) }
+    var selectedTab by remember { mutableStateOf(MainTab.DASHBOARD) }
+    var openHaConfigOnSettings by remember { mutableStateOf(false) }
+    var showNetwork by remember { mutableStateOf(false) }
+    val goConnectHa = {
+        openHaConfigOnSettings = true
+        selectedTab = MainTab.SETTINGS
+    }
+
+    // Realtime (WebSocket) chạy khi app đang hiển thị và đã kết nối HA — cho mọi tab,
+    // dừng khi app xuống nền để tiết kiệm pin/dữ liệu.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, isHaConnected) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> if (isHaConnected) haRepo.startRealtimeStream()
+                Lifecycle.Event.ON_STOP -> haRepo.stopRealtimeStream()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        if (isHaConnected && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            haRepo.startRealtimeStream()
+        }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            haRepo.stopRealtimeStream()
+        }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Tab Content with smooth crossfade
         AnimatedContent(
             targetState = selectedTab,
             transitionSpec = {
@@ -91,38 +125,46 @@ fun MainScreen(
             label = "tab_crossfade",
             modifier = Modifier.fillMaxSize()
         ) { tab ->
-            when (tab) {
-                MainTab.HOME -> {
-                    HomeScreen(
-                        onNavigateToSettings = { selectedTab = MainTab.SETTINGS },
-                        onNavigateToHealth = { selectedTab = MainTab.HEALTH },
-                        onNavigateToDevices = { selectedTab = MainTab.DEVICES }
-                    )
-                }
-                MainTab.HEALTH -> {
-                    ScaleScreen(
-                        onNavigateBack = { selectedTab = MainTab.HOME }
-                    )
-                }
-                MainTab.DEVICES -> {
-                    DevicesScreen()
-                }
-                MainTab.SETTINGS -> {
-                    SettingsScreen(
-                        user = user,
-                        haConfig = haConfig,
-                        currentThemeMode = themeMode,
-                        onThemeModeChange = { newMode ->
-                            prefs.saveThemeMode(newMode)
-                        },
-                        onLogout = {
-                            onLogout()
-                            scope.launch {
-                                authRepo.signOut()
-                            }
+            if (tab != MainTab.SETTINGS && !isHaConnected) {
+                HaConnectPrompt(
+                    title = when (tab) {
+                        MainTab.HEALTH -> "Sức Khỏe"
+                        MainTab.ENERGY -> "Quản Lý Điện Năng"
+                        else -> "Nhà Của Tôi"
+                    },
+                    onConnect = goConnectHa
+                )
+            } else when (tab) {
+                MainTab.DASHBOARD -> DashboardScreen(
+                    onOpenEnergy = { selectedTab = MainTab.ENERGY },
+                    onOpenHealth = { selectedTab = MainTab.HEALTH },
+                    onOpenNetwork = { showNetwork = true }
+                )
+                MainTab.ENERGY -> HomeScreen(
+                    onNavigateToSettings = { selectedTab = MainTab.SETTINGS },
+                    onNavigateToHealth = { selectedTab = MainTab.HEALTH },
+                    onNavigateToDevices = { selectedTab = MainTab.DASHBOARD }
+                )
+                MainTab.HEALTH -> ScaleScreen(
+                    onNavigateBack = { selectedTab = MainTab.DASHBOARD }
+                )
+                MainTab.SETTINGS -> SettingsScreen(
+                    user = user,
+                    haConfig = haConfig,
+                    openHaConfigOnStart = openHaConfigOnSettings,
+                    onHaConfigOpened = { openHaConfigOnSettings = false },
+                    onOpenNetwork = { showNetwork = true },
+                    currentThemeMode = themeMode,
+                    onThemeModeChange = { newMode ->
+                        prefs.saveThemeMode(newMode)
+                    },
+                    onLogout = {
+                        onLogout()
+                        scope.launch {
+                            authRepo.signOut()
                         }
-                    )
-                }
+                    }
+                )
             }
         }
 
@@ -139,6 +181,10 @@ fun MainScreen(
                 onTabSelected = { selectedTab = it }
             )
         }
+    }
+
+    if (showNetwork) {
+        NetworkScreen(onDismiss = { showNetwork = false })
     }
 }
 
