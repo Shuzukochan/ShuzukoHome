@@ -7,6 +7,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 import shuzuko.home.domain.model.ElectricityPricingConfig
@@ -75,6 +76,90 @@ class UserCloudStore(
         ))
     }
 
+    // ---------- Thông báo đẩy (FCM) ----------
+
+    /** Thêm FCM token của máy này vào tài khoản (notifier trên Pi gửi tới mọi token trong danh sách). */
+    fun addFcmToken(token: String) {
+        val uid = currentUid() ?: return
+        userDoc(uid).set(mapOf(FIELD_FCM_TOKENS to FieldValue.arrayUnion(token)), SetOptions.merge())
+            .addOnFailureListener { e -> Log.e(TAG, "Lưu FCM token thất bại: ${e.message}") }
+    }
+
+    /** Lấy token hiện tại của máy và gắn vào tài khoản (gọi sau khi đăng nhập / khi mở app). */
+    fun registerPushToken() {
+        if (currentUid() == null) return
+        FirebaseMessaging.getInstance().token
+            .addOnSuccessListener { addFcmToken(it) }
+            .addOnFailureListener { e -> Log.e(TAG, "Không lấy được FCM token: ${e.message}") }
+    }
+
+    /** Gỡ token của máy này khỏi tài khoản — gọi TRƯỚC khi đăng xuất để máy không còn nhận thông báo. */
+    suspend fun unregisterPushToken() {
+        val uid = currentUid() ?: return
+        try {
+            withTimeoutOrNull(4000L) {
+                val token = FirebaseMessaging.getInstance().token.await()
+                userDoc(uid).update(FIELD_FCM_TOKENS, FieldValue.arrayRemove(token)).await()
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Gỡ FCM token thất bại: ${e.message}")
+        }
+    }
+
+    /** Bật/tắt từng loại thông báo; notifier đọc trường này trước khi gửi. */
+    data class NotificationPrefs(
+        val energyDaily: Boolean = true,
+        val breaker: Boolean = true,
+        val fryer: Boolean = true,
+        val health: Boolean = true
+    ) {
+        fun isOn(key: String): Boolean = when (key) {
+            "energyDaily" -> energyDaily
+            "breaker" -> breaker
+            "fryer" -> fryer
+            "health" -> health
+            else -> true
+        }
+
+        fun with(key: String, on: Boolean): NotificationPrefs = when (key) {
+            "energyDaily" -> copy(energyDaily = on)
+            "breaker" -> copy(breaker = on)
+            "fryer" -> copy(fryer = on)
+            "health" -> copy(health = on)
+            else -> this
+        }
+    }
+
+    suspend fun loadNotificationPrefs(): NotificationPrefs? {
+        val uid = currentUid() ?: return null
+        return try {
+            withTimeoutOrNull(4000L) {
+                @Suppress("UNCHECKED_CAST")
+                val m = userDoc(uid).get().await().get(FIELD_NOTIFICATIONS) as? Map<String, Any?>
+                    ?: return@withTimeoutOrNull NotificationPrefs()
+                NotificationPrefs(
+                    energyDaily = m["energyDaily"] as? Boolean ?: true,
+                    breaker = m["breaker"] as? Boolean ?: true,
+                    fryer = m["fryer"] as? Boolean ?: true,
+                    health = m["health"] as? Boolean ?: true
+                )
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Đọc cài đặt thông báo thất bại: ${e.message}")
+            null
+        }
+    }
+
+    fun saveNotificationPrefs(prefs: NotificationPrefs) {
+        val uid = currentUid() ?: return
+        merge(uid, FIELD_NOTIFICATIONS, mapOf(
+            "energyDaily" to prefs.energyDaily,
+            "breaker" to prefs.breaker,
+            "fryer" to prefs.fryer,
+            "health" to prefs.health
+        ))
+    }
+
     // ---------- Đọc ----------
 
     /** Đọc toàn bộ cài đặt của tài khoản trong một lần; null nếu lỗi mạng hoặc quá thời gian chờ. */
@@ -117,5 +202,7 @@ class UserCloudStore(
         const val TAG = "UserCloudStore"
         const val FIELD_HA = "homeAssistant"
         const val FIELD_PRICING = "electricityPricing"
+        const val FIELD_FCM_TOKENS = "fcmTokens"
+        const val FIELD_NOTIFICATIONS = "notifications"
     }
 }
