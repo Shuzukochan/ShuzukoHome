@@ -107,8 +107,16 @@ class HomeAssistantRepositoryImpl(
      */
     private data class FryerOverride(val status: Int, val expected: Set<Int>, val leftMinutes: Int?, val untilMs: Long)
     @Volatile private var fryerOverride: FryerOverride? = null
-    /** Chương trình đang chạy được bắt đầu bằng "Làm nóng"; xoá khi nồi về chờ/tắt/nấu xong. */
-    @Volatile private var fryerPreheatSession = false
+    // Luồng làm nóng: lúc bắt đầu làm nóng, trạng thái thật lần trước, lúc rổ được rút ra sau khi làm nóng xong
+    @Volatile private var preheatStartedAtMs: Long? = null
+    @Volatile private var lastRealFryerStatus: Int? = null
+    @Volatile private var awaitingBasketSinceMs: Long? = null
+    @Volatile private var fryerCancelledAtMs: Long = 0L
+    @Volatile private var preheatDoneAtMs: Long? = null
+    @Volatile private var preheatTimedOutAtMs: Long? = null
+    @Volatile private var preheatWatchJob: Job? = null
+    /** Làm nóng xong mà không rút rổ, nồi tự huỷ sau khoảng 60s; dưới ngưỡng này coi là người dùng rút rổ. */
+    private val PREHEAT_AUTO_CANCEL_THRESHOLD_MS = 45_000L
     override val airFryerDataFlow: StateFlow<AirFryerData?> = _airFryerDataFlow.asStateFlow()
 
     // Router Wi-Fi
@@ -1938,15 +1946,63 @@ class HomeAssistantRepositoryImpl(
             resumeButtonId = exists("button.${p}_resume_cooking"),
             cancelButtonId = exists("button.${p}_cancel_cooking")
         )
-        if (data.status in setOf(0, 1, 6)) fryerPreheatSession = false
-        val withSession = data.copy(startedWithPreheat = fryerPreheatSession)
-        val ov = fryerOverride ?: return withSession
+        val tracked = trackPreheatFlow(data)
+        val ov = fryerOverride ?: return tracked
         return when {
             System.currentTimeMillis() > ov.untilMs || data.status in ov.expected -> {
                 fryerOverride = null   // HA đã xác nhận (hoặc quá hạn) → dùng dữ liệu thật
-                withSession
+                tracked
             }
-            else -> withSession.copy(status = ov.status, leftMinutes = ov.leftMinutes ?: data.leftMinutes)
+            else -> tracked.copy(status = ov.status, leftMinutes = ov.leftMinutes ?: data.leftMinutes)
+        }
+    }
+
+    /**
+     * Theo dõi luồng làm nóng (đã kiểm chứng trên Careli MAF02, 05/12):
+     *  - Đang làm nóng (5): ghi lại lúc bắt đầu để hiển thị thời gian đã làm nóng (tuỳ nhiệt độ: 180°C khoảng 2 phút).
+     *  - Làm nóng xong (7) → nồi nhắc rút rổ cho đồ ăn vào; lúc rổ đang rút nồi báo "Chờ" (1),
+     *    lắp rổ lại thì nồi tự nấu. Không có trạng thái riêng nên phải suy ra từ chuyển 7 → 1.
+     *  - Không rút rổ: khoảng 1 phút sau "làm nóng xong" nồi TỰ HUỶ, cũng báo "Chờ" (1) — log HA 18:22:24 → 18:23:24.
+     *    Phân biệt theo thời gian: 7 → 1 trong < 45s là rút rổ, ≥ 45s là tự huỷ. Trong giai đoạn này app tự hỏi
+     *    nồi mỗi 3s (HA chỉ hỏi ~20s/lần, quá thô để phân biệt).
+     */
+    private fun trackPreheatFlow(data: AirFryerData): AirFryerData {
+        val now = System.currentTimeMillis()
+        val st = data.status
+        if (st == 5 && preheatStartedAtMs == null) preheatStartedAtMs = now
+        if (st != null && st !in setOf(5, 7, 8)) preheatStartedAtMs = null
+        if (st == 7 && preheatDoneAtMs == null) preheatDoneAtMs = now
+        if (lastRealFryerStatus == 7 && st == 1 && now - fryerCancelledAtMs > 30_000L) {
+            val waited = now - (preheatDoneAtMs ?: now)
+            if (waited >= PREHEAT_AUTO_CANCEL_THRESHOLD_MS) preheatTimedOutAtMs = now else awaitingBasketSinceMs = now
+        }
+        if (st != 1) awaitingBasketSinceMs = null
+        if (st != null && st != 7) preheatDoneAtMs = null
+        if (st != null && st != 1) preheatTimedOutAtMs = null
+        if (st != null) lastRealFryerStatus = st
+        val awaiting = awaitingBasketSinceMs?.let { now - it < 10 * 60_000L } == true
+        val timedOut = preheatTimedOutAtMs?.let { now - it < 5 * 60_000L } == true
+        if (st == 5 || st == 7 || awaiting) startPreheatWatch()
+        return data.copy(
+            preheatStartedAtMs = preheatStartedAtMs,
+            preheatDoneAtMs = preheatDoneAtMs,
+            awaitingFoodAfterPreheat = awaiting,
+            preheatTimedOut = timedOut
+        )
+    }
+
+    /** Trong lúc làm nóng / chờ rút rổ: hỏi nồi mỗi 3s (chỉ khi app đang mở) để bắt kịp chuyển trạng thái. */
+    private fun startPreheatWatch() {
+        if (preheatWatchJob?.isActive == true || !isRealtimeActive) return
+        val p = fryerPrefix ?: return
+        preheatWatchJob = repoScope.launch {
+            val ids = listOf("sensor.${p}_air_fryer", "sensor.${p}_left_time")
+            while (isRealtimeActive) {
+                delay(3000L)
+                val f = _airFryerDataFlow.value ?: break
+                if (!(f.isPreheating || f.isPreheatDone || f.awaitingFoodAfterPreheat)) break
+                requestEntityRefresh(ids)
+            }
         }
     }
 
@@ -1958,62 +2014,48 @@ class HomeAssistantRepositoryImpl(
         val fryer = _airFryerDataFlow.value
         val p = fryerPrefix
         if (fryer == null || p == null) return@withContext Result.failure(IllegalStateException("Không tìm thấy nồi chiên trên Home Assistant"))
-        val button = when (command) {
-            shuzuko.home.domain.model.FryerCommand.START, shuzuko.home.domain.model.FryerCommand.PREHEAT -> fryer.startButtonId
-            shuzuko.home.domain.model.FryerCommand.PAUSE -> fryer.pauseButtonId
-            shuzuko.home.domain.model.FryerCommand.RESUME -> fryer.resumeButtonId
-            shuzuko.home.domain.model.FryerCommand.CANCEL -> fryer.cancelButtonId
-        } ?: return@withContext Result.failure(IllegalStateException("Nồi chiên không hỗ trợ lệnh này trên Home Assistant"))
-
+        // Nhiệt độ + thời gian (cho nấu ngay và làm nóng); bỏ qua nếu không đổi để nồi không xử lý lệnh thừa
         if (command == shuzuko.home.domain.model.FryerCommand.START || command == shuzuko.home.domain.model.FryerCommand.PREHEAT) {
-            val preheatId = fryer.preheatEntityId
-            if (preheatId == null && command == shuzuko.home.domain.model.FryerCommand.PREHEAT) {
-                return@withContext Result.failure(IllegalStateException("Nồi chiên không hỗ trợ làm nóng trước trên Home Assistant"))
-            }
-            // 1) Nhiệt độ + thời gian trước (bỏ qua nếu không đổi để nồi không phải xử lý lệnh thừa)
             if (tempC != null && fryer.targetTempEntityId != null && tempC != fryer.targetTempC) {
                 setNumberValue(fryer.targetTempEntityId, tempC.toDouble()).onFailure { return@withContext Result.failure(it) }
             }
             if (minutes != null && fryer.targetTimeEntityId != null && minutes != fryer.targetMinutes) {
                 setNumberValue(fryer.targetTimeEntityId, minutes.toDouble()).onFailure { return@withContext Result.failure(it) }
             }
-            // 2) Chế độ làm nóng trước (select preheat_switch): nồi tự về "Null" sau mỗi lần bắt đầu, nên chỉ dùng
-            //    cho đúng một lần bấm. Phải CHỜ nồi xác nhận rồi mới bấm bắt đầu — bấm liền (~2s) thì nồi bỏ qua
-            //    chế độ làm nóng và nấu luôn (đã thấy trên lịch sử HA).
-            if (preheatId != null) {
-                val wantOn = command == shuzuko.home.domain.model.FryerCommand.PREHEAT
-                val isOn = fryer.preheat == "On"
-                if (wantOn != isOn) {
-                    val option = if (wantOn) "On" else (fryer.preheatOptions.firstOrNull { it == "Off" } ?: "Off")
-                    selectOption(preheatId, option).onFailure { return@withContext Result.failure(it) }
-                    val confirmed = waitForEntityState(preheatId, timeoutMs = 6000L) { state ->
-                        if (wantOn) state == "On" else state != "On"
-                    }
-                    if (!confirmed) {
-                        return@withContext Result.failure(
-                            IllegalStateException("Nồi chưa nhận chế độ làm nóng trước, vui lòng thử lại")
-                        )
-                    }
-                    delay(1000L)
-                }
-            }
         }
-        val result = pressButton(button)
+
+        // Đã kiểm chứng trên nồi Careli MAF02 (05/12): chọn preheat_switch = "On" là nồi BẮT ĐẦU làm nóng ngay
+        // (theo nhiệt độ đang đặt) → làm nóng xong (mã 7) thì ĐỨNG CHỜ → bấm start_cook mới nấu đúng thời gian.
+        // Bấm start_cook trong lúc đang làm nóng sẽ bỏ qua làm nóng và nấu luôn, nên lệnh Làm nóng KHÔNG bấm start.
+        val result = if (command == shuzuko.home.domain.model.FryerCommand.PREHEAT) {
+            val preheatId = fryer.preheatEntityId
+                ?: return@withContext Result.failure(IllegalStateException("Nồi chiên không hỗ trợ làm nóng trước trên Home Assistant"))
+            // Luôn ghi lại "On" (giá trị "On" trên HA có thể đã cũ — nồi tự về "Null" sau mỗi lần nấu)
+            selectOption(preheatId, "On")
+        } else {
+            val button = when (command) {
+                shuzuko.home.domain.model.FryerCommand.START -> fryer.startButtonId
+                shuzuko.home.domain.model.FryerCommand.PAUSE -> fryer.pauseButtonId
+                shuzuko.home.domain.model.FryerCommand.RESUME -> fryer.resumeButtonId
+                else -> fryer.cancelButtonId
+            } ?: return@withContext Result.failure(IllegalStateException("Nồi chiên không hỗ trợ lệnh này trên Home Assistant"))
+            pressButton(button)
+        }
         if (result.isFailure) return@withContext result
 
         val (status, expected) = when (command) {
-            shuzuko.home.domain.model.FryerCommand.START -> 4 to setOf(4, 5)
-            shuzuko.home.domain.model.FryerCommand.PREHEAT -> 5 to setOf(5, 7, 4)
+            shuzuko.home.domain.model.FryerCommand.START -> 4 to setOf(4)
+            shuzuko.home.domain.model.FryerCommand.PREHEAT -> 5 to setOf(5, 7)
             shuzuko.home.domain.model.FryerCommand.RESUME -> 4 to setOf(4, 5)
             shuzuko.home.domain.model.FryerCommand.PAUSE -> 2 to setOf(2, 8, 9)
             shuzuko.home.domain.model.FryerCommand.CANCEL -> 1 to setOf(0, 1)
         }
-        when (command) {
-            shuzuko.home.domain.model.FryerCommand.PREHEAT -> fryerPreheatSession = true
-            shuzuko.home.domain.model.FryerCommand.START, shuzuko.home.domain.model.FryerCommand.CANCEL -> fryerPreheatSession = false
-            else -> Unit
+        if (command == shuzuko.home.domain.model.FryerCommand.CANCEL) {
+            // Huỷ sau khi làm nóng xong cũng đưa nồi về "Chờ" — không được hiểu nhầm là đang rút rổ
+            fryerCancelledAtMs = System.currentTimeMillis()
+            awaitingBasketSinceMs = null
         }
-        val left = if (command == shuzuko.home.domain.model.FryerCommand.START || command == shuzuko.home.domain.model.FryerCommand.PREHEAT) minutes ?: fryer.targetMinutes else null
+        val left = if (command == shuzuko.home.domain.model.FryerCommand.START) minutes ?: fryer.targetMinutes else null
         fryerOverride = FryerOverride(status, expected, left, System.currentTimeMillis() + 25_000L)
         _airFryerDataFlow.value = buildAirFryer(p)
 
@@ -2029,33 +2071,6 @@ class HomeAssistantRepositoryImpl(
             if (!isRealtimeActive) syncAll(force = true)
         }
         result
-    }
-
-    /** Đọc trạng thái hiện tại của một thực thể trên HA (null nếu lỗi). */
-    private fun fetchEntityState(entityId: String): String? {
-        val config = _configFlow.value ?: preferencesManager.haConfigFlow.value ?: return null
-        return try {
-            val request = Request.Builder()
-                .url("${normalizeUrl(config.serverUrl)}/api/states/$entityId")
-                .header("Authorization", "Bearer ${config.accessToken.trim()}")
-                .get()
-                .build()
-            client.newCall(request).execute().use { r ->
-                if (!r.isSuccessful) null else JSONObject(r.body?.string().orEmpty()).optString("state")
-            }
-        } catch (_: Exception) { null }
-    }
-
-    /** Buộc HA đọc lại thực thể và chờ tới khi trạng thái thoả [accept] (hoặc hết thời gian). */
-    private suspend fun waitForEntityState(entityId: String, timeoutMs: Long, accept: (String) -> Boolean): Boolean {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            delay(600L)
-            requestEntityRefresh(listOf(entityId))
-            val state = fetchEntityState(entityId) ?: continue
-            if (accept(state)) return true
-        }
-        return false
     }
 
     /** Gọi homeassistant.update_entity để integration đọc lại thiết bị ngay (kết quả về qua WebSocket). */
