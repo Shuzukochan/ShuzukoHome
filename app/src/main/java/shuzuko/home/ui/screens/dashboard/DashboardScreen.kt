@@ -24,6 +24,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material.icons.rounded.Kitchen
 import androidx.compose.material.icons.rounded.MonitorWeight
 import androidx.compose.material3.Icon
@@ -49,10 +52,15 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import shuzuko.home.ShuzukoApplication
 import shuzuko.home.domain.model.AirFryerData
+import shuzuko.home.domain.model.PcData
+import shuzuko.home.domain.model.PcPowerAction
 import shuzuko.home.domain.model.SmartLight
 import shuzuko.home.ui.components.HeaderSyncButton
 import shuzuko.home.ui.screens.devices.AirFryerSheet
 import shuzuko.home.ui.screens.devices.LightControlCard
+import shuzuko.home.ui.screens.devices.PcSheet
+import shuzuko.home.ui.screens.devices.pcQuickStats
+import shuzuko.home.ui.screens.devices.pcStatusColor
 import shuzuko.home.ui.screens.devices.fryerProgress
 import shuzuko.home.ui.screens.devices.fryerProgressText
 import shuzuko.home.ui.screens.devices.fryerStatusColor
@@ -68,7 +76,8 @@ import java.util.Locale
  *  1. Tóm tắt điện năng + sức khoẻ (chạm để vào tab chi tiết)
  *  2. "Đang hoạt động": nồi chiên đang nấu / tạm dừng / hẹn giờ / vừa xong
  *  3. Đèn: bật/tắt nhanh
- *  4. Nhà bếp: nồi chiên lúc rảnh
+ *  4. Máy tính: bật/tắt, thông số (System Bridge + Wake on LAN)
+ *  5. Nhà bếp: nồi chiên lúc rảnh
  * Router là hạ tầng → nằm ở Cài đặt → Mạng & kết nối; ở đây chỉ hiện trạng thái mạng trên tiêu đề.
  */
 @Composable
@@ -85,11 +94,13 @@ fun DashboardScreen(
     val lights by haRepo.lightsFlow.collectAsState()
     val fryer by haRepo.airFryerDataFlow.collectAsState()
     val router by haRepo.routerDataFlow.collectAsState()
+    val pc by haRepo.pcDataFlow.collectAsState()
     val user by ShuzukoApplication.instance.preferencesManager.currentUserFlow.collectAsState()
 
     var isSyncing by remember { mutableStateOf(false) }
     var selectedLightId by remember { mutableStateOf<String?>(null) }
     var showFryer by remember { mutableStateOf(false) }
+    var showPc by remember { mutableStateOf(false) }
 
     val textPrimary = MaterialTheme.colorScheme.onBackground
     val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
@@ -187,6 +198,22 @@ fun DashboardScreen(
                 }
             }
 
+            // ---- Máy tính ----
+            val computer = pc
+            if (computer != null && computer.isFound) {
+                item(span = { GridItemSpan(2) }) { SectionTitle("Máy tính", textPrimary) }
+                item(span = { GridItemSpan(2) }) {
+                    PcCard(
+                        pc = computer,
+                        onClick = { showPc = true },
+                        onPower = {
+                            // Máy tắt: bật luôn; máy đang bật: mở bảng để chọn ngủ/tắt/khởi động lại (có xác nhận)
+                            if (computer.isOnline) showPc = true else scope.launch { haRepo.pcPower(PcPowerAction.WAKE) }
+                        }
+                    )
+                }
+            }
+
             // ---- Nhà bếp (nồi chiên lúc rảnh) ----
             if (f != null && f.isFound && !(f.isAvailable && f.isActive)) {
                 item(span = { GridItemSpan(2) }) { SectionTitle("Nhà bếp", textPrimary) }
@@ -209,6 +236,11 @@ fun DashboardScreen(
             onRgbColorChange = { r, g, b -> scope.launch { haRepo.setLightRgbColor(light.id, r, g, b) } },
             onRename = { n -> scope.launch { haRepo.renameLight(light.id, n) } }
         )
+    }
+
+    val currentPc = pc
+    if (showPc && currentPc != null) {
+        PcSheet(pc = currentPc, onDismiss = { showPc = false })
     }
 
     val currentFryer = fryer
@@ -338,6 +370,57 @@ private fun IdleFryerCard(fryer: AirFryerData, onClick: () -> Unit) {
                 "Nấu", color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(EnergyAmber).padding(horizontal = 18.dp, vertical = 8.dp)
             )
+        }
+    }
+}
+
+@Composable
+private fun PcCard(pc: PcData, onClick: () -> Unit, onPower: () -> Unit) {
+    val accent = pcStatusColor(pc)
+    val busy = pc.isWaking || pc.isShuttingDown || pc.pendingAction == PcPowerAction.RESTART
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.size(44.dp).clip(CircleShape).background(accent.copy(alpha = 0.15f)),
+            contentAlignment = Alignment.Center
+        ) { Icon(Icons.Rounded.Computer, contentDescription = null, tint = accent, modifier = Modifier.size(24.dp)) }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(pc.name, color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(pc.statusLabel, color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            pcQuickStats(pc)?.let {
+                Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1)
+            }
+        }
+        if (pc.isOnline || pc.canWake) {
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(if (pc.isOnline) SuccessGreen else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                    .clickable(enabled = !busy, onClick = onPower),
+                contentAlignment = Alignment.Center
+            ) {
+                if (busy) {
+                    CircularProgressIndicator(color = accent, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                } else {
+                    Icon(
+                        Icons.Rounded.PowerSettingsNew, contentDescription = if (pc.isOnline) "Tuỳ chọn nguồn" else "Bật máy",
+                        tint = if (pc.isOnline) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
         }
     }
 }
