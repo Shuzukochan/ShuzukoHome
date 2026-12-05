@@ -6,6 +6,9 @@ import shuzuko.home.domain.model.DailyEnergyRecord
 import shuzuko.home.domain.model.HaEntity
 import shuzuko.home.domain.model.HomeAssistantConfig
 import shuzuko.home.domain.model.MijiaScaleData
+import shuzuko.home.domain.model.PcData
+import shuzuko.home.domain.model.PcMediaCommand
+import shuzuko.home.domain.model.PcPowerAction
 import shuzuko.home.domain.model.PowerMeterData
 import shuzuko.home.domain.model.RouterData
 import shuzuko.home.domain.model.SmartLight
@@ -18,6 +21,7 @@ interface HomeAssistantRepository {
     val scaleDataFlow: StateFlow<MijiaScaleData?>
     val airFryerDataFlow: StateFlow<AirFryerData?>
     val routerDataFlow: StateFlow<RouterData?>
+    val pcDataFlow: StateFlow<PcData?>
 
     suspend fun testConnection(serverUrl: String, accessToken: String): Result<HomeAssistantConfig>
     suspend fun saveConfig(config: HomeAssistantConfig)
@@ -45,6 +49,9 @@ interface HomeAssistantRepository {
         tempC: Int? = null,
         minutes: Int? = null
     ): Result<Boolean>
+    /** Bật máy (Wake on LAN) hoặc gửi lệnh nguồn qua System Bridge: ngủ, khởi động lại, tắt máy, khoá... */
+    suspend fun pcPower(action: PcPowerAction): Result<Boolean>
+    suspend fun pcMedia(command: PcMediaCommand): Result<Boolean>
     fun startRealtimeStream()
     fun stopRealtimeStream()
 }

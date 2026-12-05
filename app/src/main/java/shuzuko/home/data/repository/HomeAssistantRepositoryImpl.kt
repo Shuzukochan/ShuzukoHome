@@ -28,6 +28,9 @@ import shuzuko.home.domain.model.DailyEnergyRecord
 import shuzuko.home.domain.model.HaEntity
 import shuzuko.home.domain.model.HomeAssistantConfig
 import shuzuko.home.domain.model.MijiaScaleData
+import shuzuko.home.domain.model.PcData
+import shuzuko.home.domain.model.PcMediaCommand
+import shuzuko.home.domain.model.PcPowerAction
 import shuzuko.home.domain.model.PowerMeterData
 import shuzuko.home.domain.model.RouterData
 import shuzuko.home.domain.model.RouterClient
@@ -140,6 +143,18 @@ class HomeAssistantRepositoryImpl(
     // Router Wi-Fi
     private val _routerDataFlow = MutableStateFlow<RouterData?>(null)
     override val routerDataFlow: StateFlow<RouterData?> = _routerDataFlow.asStateFlow()
+
+    // Máy tính Windows (System Bridge + Wake on LAN + Ping)
+    private val _pcDataFlow = MutableStateFlow<PcData?>(null)
+    override val pcDataFlow: StateFlow<PcData?> = _pcDataFlow.asStateFlow()
+    private val pcStates = java.util.concurrent.ConcurrentHashMap<String, JSONObject>()
+    @Volatile private var pcPrefix: String? = null
+    @Volatile private var pcWakeButtonId: String? = null
+    /** device_id của System Bridge trong HA (system_bridge.power_command cần nó), tra một lần rồi nhớ. */
+    @Volatile private var pcDeviceId: String? = null
+    @Volatile private var pcPending: PcPowerAction? = null
+    @Volatile private var pcPendingSinceMs: Long? = null
+    @Volatile private var pcWatchJob: Job? = null
 
     private var lastDetectedEnergyEntityId: String? = null
     private var lastDetectedTodayEntityId: String? = null
@@ -265,6 +280,9 @@ class HomeAssistantRepositoryImpl(
         preferencesManager.clearHaConfig()
         _configFlow.value = null
         _powerMeterDataFlow.value = null
+        _pcDataFlow.value = null
+        pcPrefix = null
+        pcDeviceId = null
     }
 
     override suspend fun syncAll(): Result<Boolean> = syncAll(force = false)
@@ -347,6 +365,9 @@ class HomeAssistantRepositoryImpl(
                     // 5. Phân tích Router Wi-Fi
                     val routerData = parseRouterFromJson(jsonArray)
                     _routerDataFlow.value = routerData
+
+                    // 6. Máy tính (System Bridge)
+                    _pcDataFlow.value = parsePcFromJson(jsonArray)
 
                     lastSyncTimestamp = System.currentTimeMillis()
                     Result.success(true)
@@ -2119,6 +2140,142 @@ class HomeAssistantRepositoryImpl(
         return true
     }
 
+    // ---------------- Máy tính ----------------
+
+    private fun parsePcFromJson(jsonArray: JSONArray): PcData? {
+        val byId = HashMap<String, JSONObject>()
+        for (i in 0 until jsonArray.length()) {
+            val e = jsonArray.optJSONObject(i) ?: continue
+            byId[e.optString("entity_id", "")] = e
+        }
+        val p = PcSupport.findPrefix(byId.keys)
+        if (p == null) {
+            pcPrefix = null
+            pcStates.clear()
+            return null
+        }
+        if (p != pcPrefix) pcDeviceId = null
+        pcPrefix = p
+        pcWakeButtonId = PcSupport.findWakeButton(p, byId.keys)
+        pcStates.clear()
+        byId.forEach { (id, e) -> if (PcSupport.belongsTo(p, id) || id == pcWakeButtonId) pcStates[id] = e }
+        return buildPc()
+    }
+
+    /** Dựng lại dữ liệu máy tính; đồng thời kết thúc trạng thái "đang bật/đang tắt" khi máy đã đổi trạng thái hoặc quá lâu. */
+    private fun buildPc(): PcData? {
+        val p = pcPrefix ?: return null
+        val raw = PcSupport.build(p, pcStates, pcWakeButtonId, null, null)
+        pcPending?.let { action ->
+            val now = System.currentTimeMillis()
+            val expired = now - (pcPendingSinceMs ?: now) > PcSupport.pendingTimeoutMs(action)
+            when {
+                // Khởi động lại: khi máy tắt hẳn thì chuyển sang chờ máy lên lại
+                action == PcPowerAction.RESTART && !raw.isOnline && !expired -> {
+                    pcPending = PcPowerAction.WAKE
+                    pcPendingSinceMs = now
+                }
+                expired -> pcPending = null
+                action == PcPowerAction.WAKE && raw.isOnline -> pcPending = null
+                (action == PcPowerAction.SHUTDOWN || action == PcPowerAction.SLEEP || action == PcPowerAction.HIBERNATE) &&
+                    !raw.isOnline -> pcPending = null
+            }
+            if (pcPending == null) pcPendingSinceMs = null
+        }
+        return raw.copy(pendingAction = pcPending, pendingSinceMs = pcPendingSinceMs)
+    }
+
+    private fun handlePcRealtime(entityId: String, newState: JSONObject): Boolean {
+        val p = pcPrefix ?: return false
+        if (!PcSupport.belongsTo(p, entityId) && entityId != pcWakeButtonId) return false
+        pcStates[entityId] = newState
+        _pcDataFlow.value = buildPc()
+        return true
+    }
+
+    override suspend fun pcPower(action: PcPowerAction): Result<Boolean> = withContext(Dispatchers.IO) {
+        val pc = _pcDataFlow.value
+            ?: return@withContext Result.failure(IllegalStateException("Chưa tìm thấy máy tính trên Home Assistant"))
+        val result = if (action == PcPowerAction.WAKE) {
+            val id = pc.wakeButtonId
+                ?: return@withContext Result.failure(IllegalStateException("Chưa cài Wake on LAN cho máy tính trên Home Assistant"))
+            pressButton(id)
+        } else {
+            if (!pc.bridgeConnected) {
+                return@withContext Result.failure(IllegalStateException("System Bridge trên máy tính chưa kết nối"))
+            }
+            val device = pcDeviceId ?: resolveDeviceId("sensor.${pc.prefix}_load")?.also { pcDeviceId = it }
+                ?: return@withContext Result.failure(IllegalStateException("Không tìm thấy thiết bị System Bridge trên Home Assistant"))
+            callHaService("system_bridge", "power_command", JSONObject().put("bridge", device).put("command", action.command))
+        }
+        if (result.isSuccess && PcSupport.pendingTimeoutMs(action) > 0) {
+            pcPending = action
+            pcPendingSinceMs = System.currentTimeMillis()
+            _pcDataFlow.value = buildPc()
+            startPcWatch()
+        }
+        result
+    }
+
+    override suspend fun pcMedia(command: PcMediaCommand): Result<Boolean> = withContext(Dispatchers.IO) {
+        val id = _pcDataFlow.value?.mediaEntityId
+            ?: return@withContext Result.failure(IllegalStateException("Máy tính không có trình phát media"))
+        callHaService("media_player", command.service, JSONObject().put("entity_id", id))
+    }
+
+    /**
+     * Sau lệnh bật/tắt: hỏi ping mỗi 5s (mặc định HA chỉ ping ~30s/lần) để trạng thái đổi nhanh,
+     * và dựng lại dữ liệu để hết hạn chờ nếu máy không phản hồi.
+     */
+    private fun startPcWatch() {
+        pcWatchJob?.cancel()
+        pcWatchJob = repoScope.launch {
+            while (pcPending != null) {
+                delay(5000L)
+                val p = pcPrefix ?: break
+                val ping = "binary_sensor.${p}_ping"
+                if (pcStates.containsKey(ping)) requestEntityRefresh(listOf(ping))
+                _pcDataFlow.value = buildPc()
+            }
+        }
+    }
+
+    /** device_id của thiết bị chứa [entityId], tra bằng template của HA. */
+    private fun resolveDeviceId(entityId: String): String? {
+        val config = _configFlow.value ?: preferencesManager.haConfigFlow.value ?: return null
+        return try {
+            val body = JSONObject().put("template", "{{ device_id('$entityId') }}")
+                .toString().toRequestBody("application/json".toMediaType())
+            val request = Request.Builder()
+                .url("${normalizeUrl(config.serverUrl)}/api/template")
+                .header("Authorization", "Bearer ${config.accessToken.trim()}")
+                .post(body)
+                .build()
+            client.newCall(request).execute().use { r ->
+                r.body?.string()?.trim()?.takeIf { r.isSuccessful && it.isNotBlank() && it != "None" }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun callHaService(domain: String, service: String, data: JSONObject): Result<Boolean> {
+        val config = _configFlow.value ?: preferencesManager.haConfigFlow.value
+        if (config == null || !config.isConnected) return Result.failure(IllegalStateException("Chưa kết nối Home Assistant"))
+        return try {
+            val request = Request.Builder()
+                .url("${normalizeUrl(config.serverUrl)}/api/services/$domain/$service")
+                .header("Authorization", "Bearer ${config.accessToken.trim()}")
+                .post(data.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+            client.newCall(request).execute().use { r ->
+                if (r.isSuccessful) Result.success(true) else Result.failure(IllegalStateException("Home Assistant báo lỗi ${r.code}"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     /**
      * Router Xiaomi qua integration MiWiFi: tiền tố lấy từ sensor.miwifi_<mac>_devices.
      * Thiết bị đang kết nối lấy từ device_tracker.miwifi_* có trạng thái "home".
@@ -3245,6 +3402,9 @@ class HomeAssistantRepositoryImpl(
 
         // Nồi chiên: cập nhật riêng (thời gian còn lại, trạng thái nấu...) rồi thôi
         if (handleFryerRealtime(newState.optString("entity_id", ""), newState)) return
+
+        // Máy tính: thông số System Bridge, ping, Wake on LAN
+        if (handlePcRealtime(entityId, newState)) return
 
         // Cân: bodymiscale cập nhật ~20 cảm biến mỗi lần cân → gom lại, đồng bộ cân + lịch sử một lần
         if (isScaleEntity(entityId)) {
