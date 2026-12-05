@@ -29,3 +29,8 @@ google_services_b64.txt
 ggjsonpath.txt
 app/google-services.json
 
+
+# Notifier trên Pi: bí mật không commit
+notifier/.env
+notifier/secrets/
+notifier/__pycache__/

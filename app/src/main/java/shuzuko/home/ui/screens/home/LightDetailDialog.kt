@@ -28,7 +28,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -214,18 +213,21 @@ fun LightDetailDialog(
                         }
                     }
 
-                    IconButton(
-                        onClick = onDismiss,
+                    // Box thay cho IconButton: IconButton tự nới vùng chạm lên 48dp nên nền tròn bị vẽ to
+                    // hơn khung và bị vùng cuộn của hộp thoại cắt mất phần trên.
+                    Box(
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(36.dp)
                             .clip(CircleShape)
                             .background(cardColor.copy(alpha = 0.6f))
+                            .clickable(onClick = onDismiss),
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "Đóng",
                             tint = textSecondary,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }

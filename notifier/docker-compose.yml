@@ -1,0 +1,18 @@
+services:
+  shuzuko-notifier:
+    build: .
+    container_name: shuzuko-notifier
+    restart: unless-stopped
+    # HA chạy network_mode host → notifier gọi HA qua 127.0.0.1:8123, không qua Cloudflare
+    network_mode: host
+    env_file: .env
+    environment:
+      TZ: Asia/Ho_Chi_Minh
+    volumes:
+      - ./secrets:/secrets:ro
+      - ./config.yaml:/app/config.yaml:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"

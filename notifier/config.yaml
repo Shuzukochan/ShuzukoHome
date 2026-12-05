@@ -1,0 +1,39 @@
+# Cấu hình notifier cho nhà Shuzuko — entity ID lấy từ Home Assistant (không chứa bí mật).
+
+# Giờ gửi tổng kết số điện + tiền điện trong ngày (giờ Việt Nam)
+daily_summary_time: "23:59"
+
+entities:
+  # Điện năng (Utility Meter)
+  energy_today: sensor.dien_hom_nay
+  energy_month: sensor.dien_thang_nay
+
+  # Aptomat Sanmei S1 (xiaomi_miot)
+  breaker_switch: switch.sanmei_s1_9369_valve_switch
+  leakage_current: sensor.sanmei_s1_9369_loudiandianliu
+  breaker_temperature: sensor.sanmei_s1_9369_temperature
+  voltage: sensor.sanmei_s1_9369_voltage
+  breaker_fault: sensor.sanmei_s1_9369_device_fault
+
+  # Nồi chiên Careli MAF02 (xiaomi_miot)
+  fryer_status: sensor.careli_maf02_a882_air_fryer
+  fryer_left_time: sensor.careli_maf02_a882_left_time
+  fryer_target_temperature: number.careli_maf02_a882_target_temperature
+  fryer_target_time: number.careli_maf02_a882_target_time
+
+  # Cân (bodymiscale, hồ sơ "uy")
+  weight: sensor.uy_weight
+  body_score: sensor.uy_body_score
+  body_fat: sensor.uy_body_fat
+  bmi: sensor.uy_bmi
+
+thresholds:
+  leakage_warn_ma: 10          # cảnh báo dòng rò từ 10 mA (aptomat tự ngắt ở 30 mA)
+  temperature_warn_c: 65       # nhiệt độ aptomat (bình thường ~55–58°C)
+  voltage_high_v: 255          # ngưỡng ngắt quá áp đang đặt 265 V
+  voltage_low_v: 180           # ngưỡng ngắt thấp áp đang đặt 166 V
+  alert_cooldown_min: 30       # không lặp lại cùng một cảnh báo trong khoảng này
+  fryer_auto_cancel_s: 45      # làm nóng xong → "Chờ" sau ≥ 45s là nồi tự huỷ (đo được ~60s), sớm hơn là rút rổ
+  weigh_quiet_s: 4             # gửi khi các chỉ số cân đã yên 4s (bodymiscale tính xong trong ~1s)
+  weigh_debounce_s: 20         # chờ tối đa 20s sau khi cân
+  fryer_poll_s: 5              # khi nồi đang nấu/tạm dừng, tự hỏi nồi mỗi 5s (HA chỉ cập nhật ~60s/lần)
