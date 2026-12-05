@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +56,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import shuzuko.home.ShuzukoApplication
 import shuzuko.home.domain.model.AirFryerData
@@ -80,19 +82,28 @@ private val FRYER_PRESETS = listOf(
 /** Màu nhấn theo trạng thái nồi chiên. */
 fun fryerStatusColor(fryer: AirFryerData): Color = when {
     !fryer.isAvailable || fryer.fault != 0 -> ErrorRed
-    fryer.isCooking -> EnergyAmber
+    fryer.isCooking || fryer.isPreheating -> EnergyAmber
     fryer.isPaused || fryer.isAppointment -> CyanNeon
-    fryer.isDone || fryer.isPreheatDone -> SuccessGreen
+    fryer.isDone || fryer.isPreheatDone || fryer.awaitingFoodAfterPreheat -> SuccessGreen
+    fryer.preheatTimedOut -> EnergyAmber
     else -> SuccessGreen
+}
+
+/** "m:ss" đã làm nóng (null nếu chưa biết lúc bắt đầu). */
+fun preheatElapsedText(startedAtMs: Long?, nowMs: Long): String? {
+    val start = startedAtMs ?: return null
+    val s = ((nowMs - start) / 1000).coerceAtLeast(0)
+    return "%d:%02d".format(s / 60, s % 60)
 }
 
 /** Dòng mô tả tiến trình: "Còn 12 phút", "Bắt đầu sau 30 phút"... */
 fun fryerProgressText(fryer: AirFryerData): String = when {
     fryer.isAppointment -> "Bắt đầu sau ${fryer.appointLeftMinutes ?: "--"} phút"
     fryer.isBasketOut -> "Lắp rổ lại để nấu tiếp"
-    fryer.needsFoodAfterPreheat -> "Đã đủ nóng · còn ${fryer.leftMinutes ?: "--"} phút"
+    fryer.awaitingFoodAfterPreheat -> "Lắp rổ lại để nấu"
+    fryer.isPreheating -> "Đang làm nóng tới ${fryer.targetTempC ?: "--"}°C"
+    fryer.isPreheatDone -> "Đã đủ nóng"
     fryer.isCooking || fryer.isPaused -> "Còn ${fryer.leftMinutes ?: "--"} phút"
-    fryer.isPreheatDone -> "Đã làm nóng xong"
     fryer.isDone -> "Món ăn đã sẵn sàng"
     else -> "${fryer.targetTempC ?: "--"}°C · ${fryer.targetMinutes ?: "--"} phút"
 }
@@ -129,6 +140,13 @@ fun AirFryerSheet(
     // Lệnh đang chờ xác nhận: START (nấu ngay) hoặc PREHEAT (làm nóng trước)
     var confirmStart by remember { mutableStateOf<FryerCommand?>(null) }
     var confirmCancel by remember { mutableStateOf(false) }
+
+    // Đồng hồ chạy mỗi giây: thời gian đã làm nóng, và đếm ngược trước khi nồi tự huỷ nếu không rút rổ
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    val ticking = fryer.isPreheating || fryer.isPreheatDone
+    LaunchedEffect(ticking) {
+        while (ticking) { nowMs = System.currentTimeMillis(); delay(1000L) }
+    }
 
     fun run(action: suspend () -> Result<Boolean>) {
         scope.launch {
@@ -189,8 +207,16 @@ fun AirFryerSheet(
                 ) {
                     Text(fryerProgressText(fryer), color = textPrimary, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
                     Spacer(Modifier.height(4.dp))
+                    val preheatPhase = fryer.isPreheating || fryer.isPreheatDone || fryer.awaitingFoodAfterPreheat
                     Text(
-                        "${fryer.targetTempC ?: "--"}°C · tổng ${fryer.targetMinutes ?: "--"} phút",
+                        when {
+                            fryer.isPreheating -> listOfNotNull(
+                                preheatElapsedText(fryer.preheatStartedAtMs, nowMs)?.let { "Đã làm nóng $it" },
+                                "sau đó nấu ${fryer.targetMinutes ?: "--"} phút"
+                            ).joinToString(" · ")
+                            preheatPhase -> "${fryer.targetTempC ?: "--"}°C · sẽ nấu ${fryer.targetMinutes ?: "--"} phút"
+                            else -> "${fryer.targetTempC ?: "--"}°C · tổng ${fryer.targetMinutes ?: "--"} phút"
+                        },
                         color = textSecondary, fontSize = 13.sp
                     )
                     fryerProgress(fryer)?.let { p ->
@@ -203,11 +229,12 @@ fun AirFryerSheet(
                         )
                     }
                 }
-                if (fryer.needsFoodAfterPreheat) {
+                if (fryer.isPreheating) {
                     Spacer(Modifier.height(12.dp))
                     InfoBox(
-                        "Nồi đã đủ nóng và bắt đầu đếm giờ. Rút rổ ra (nồi tự tạm dừng), cho đồ ăn vào " +
-                            "rồi lắp lại là nồi nấu tiếp.",
+                        "Nồi đang làm nóng tới ${fryer.targetTempC ?: "--"}°C với rổ trống (180°C mất khoảng 2 phút, " +
+                            "nhiệt độ thấp hơn thì nhanh hơn). Đủ nóng nồi kêu báo — rút rổ ra, cho đồ ăn vào rồi lắp lại " +
+                            "là nồi tự nấu ${fryer.targetMinutes ?: "--"} phút ở ${fryer.targetTempC ?: "--"}°C.",
                         EnergyAmber
                     )
                 }
@@ -221,7 +248,23 @@ fun AirFryerSheet(
                 }
                 if (fryer.isPreheatDone) {
                     Spacer(Modifier.height(12.dp))
-                    InfoBox("Nồi đã đủ nóng. Cho đồ ăn vào rổ, lắp lại rồi bấm \"Nấu tiếp\".", SuccessGreen)
+                    // Nồi tự huỷ khoảng 60s sau khi làm nóng xong nếu không rút rổ (log HA 05/12)
+                    val secondsLeft = fryer.preheatDoneAtMs?.let { ((60_000L - (nowMs - it)) / 1000).coerceAtLeast(0) }
+                    InfoBox(
+                        "Nồi đã đủ nóng. Rút rổ ra, cho đồ ăn vào rồi lắp lại — nồi sẽ tự nấu " +
+                            "${fryer.targetMinutes ?: "--"} phút. Nếu đồ ăn đã ở sẵn trong rổ, bấm \"Nấu\".\n\n" +
+                            (secondsLeft?.let { "Còn khoảng $it giây để rút rổ, quá thời gian nồi sẽ tự huỷ." }
+                                ?: "Rút rổ trong khoảng 1 phút, quá thời gian nồi sẽ tự huỷ."),
+                        SuccessGreen
+                    )
+                }
+                if (fryer.awaitingFoodAfterPreheat) {
+                    Spacer(Modifier.height(12.dp))
+                    InfoBox(
+                        "Rổ đang được rút ra. Cho đồ ăn vào rồi lắp rổ lại, nồi sẽ tự nấu " +
+                            "${fryer.targetMinutes ?: "--"} phút ở ${fryer.targetTempC ?: "--"}°C.",
+                        SuccessGreen
+                    )
                 }
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -229,20 +272,36 @@ fun AirFryerSheet(
                         fryer.isCooking && fryer.pauseButtonId != null -> ActionButton(
                             "Tạm dừng", Icons.Rounded.Pause, CyanNeon, Modifier.weight(1f), enabled = !busy
                         ) { command(FryerCommand.PAUSE) }
-                        ((fryer.isPaused && !fryer.isBasketOut) || fryer.isPreheatDone) && fryer.resumeButtonId != null -> ActionButton(
-                            if (fryer.isPreheatDone) "Nấu tiếp" else "Tiếp tục", Icons.Rounded.PlayArrow, SuccessGreen,
-                            Modifier.weight(1f), enabled = !busy
+                        // Làm nóng xong → bấm bắt đầu nấu (đã kiểm chứng: nồi nấu đúng thời gian đã đặt)
+                        fryer.isPreheatDone && fryer.startButtonId != null -> ActionButton(
+                            "Nấu", Icons.Rounded.PlayArrow, SuccessGreen, Modifier.weight(1f), enabled = !busy
+                        ) { command(FryerCommand.START) }
+                        fryer.isPaused && !fryer.isBasketOut && fryer.resumeButtonId != null -> ActionButton(
+                            "Tiếp tục", Icons.Rounded.PlayArrow, SuccessGreen, Modifier.weight(1f), enabled = !busy
                         ) { command(FryerCommand.RESUME) }
                     }
                     if (fryer.cancelButtonId != null) {
+                        val quickCancel = fryer.isDone || fryer.isPreheating || fryer.isPreheatDone || fryer.awaitingFoodAfterPreheat
                         ActionButton(
-                            if (fryer.isDone) "Kết thúc" else "Dừng nấu", Icons.Rounded.Stop, ErrorRed,
-                            Modifier.weight(1f), enabled = !busy
-                        ) { if (fryer.isDone) command(FryerCommand.CANCEL) else confirmCancel = true }
+                            when {
+                                fryer.isDone -> "Kết thúc"
+                                fryer.isPreheating || fryer.isPreheatDone || fryer.awaitingFoodAfterPreheat -> "Huỷ"
+                                else -> "Dừng nấu"
+                            },
+                            Icons.Rounded.Stop, ErrorRed, Modifier.weight(1f), enabled = !busy
+                        ) { if (quickCancel) command(FryerCommand.CANCEL) else confirmCancel = true }
                     }
                 }
             } else {
                 // ---- Sẵn sàng: chọn món / chỉnh thông số ----
+                if (fryer.preheatTimedOut) {
+                    InfoBox(
+                        "Làm nóng xong nhưng rổ không được rút ra trong khoảng 1 phút nên nồi đã tự huỷ. " +
+                            "Bấm \"Làm nóng\" để làm nóng lại.",
+                        EnergyAmber
+                    )
+                    Spacer(Modifier.height(16.dp))
+                }
                 Text("Công thức mẫu", color = textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -328,9 +387,9 @@ fun AirFryerSheet(
             text = {
                 Text(
                     if (preheat) {
-                        "Nồi sẽ làm nóng ở $tempC°C với rổ để trống (nồi nguội mất khoảng 1–2 phút, " +
-                            "nồi đang nóng thì gần như xong ngay). Đủ nóng, nồi tự chuyển sang nấu $minutes phút: " +
-                            "lúc đó rút rổ ra, cho đồ ăn vào rồi lắp lại là nồi nấu tiếp.\n\n" +
+                        "Nồi sẽ làm nóng tới $tempC°C với rổ để trống (180°C mất khoảng 2 phút, nhiệt độ thấp hơn " +
+                            "thì nhanh hơn). Đủ nóng nồi kêu báo: rút rổ ra, cho đồ ăn vào rồi lắp lại là nồi tự nấu " +
+                            "$minutes phút ở $tempC°C.\n\n" +
                             "Hãy chắc chắn rổ đã lắp đúng và không có vật dễ cháy quanh nồi."
                     } else {
                         "Nồi sẽ nấu ở $tempC°C trong $minutes phút.\n\n" +
