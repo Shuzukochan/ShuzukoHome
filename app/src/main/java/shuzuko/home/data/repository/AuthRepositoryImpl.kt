@@ -57,6 +57,8 @@ class AuthRepositoryImpl(
         // nhưng CHỈ khi cloud chưa có (tránh máy cũ ghi đè cài đặt mới hơn từ máy khác)
         val store = cloudStore
         if (fbUser != null && store != null) {
+            // Gắn FCM token của máy này vào tài khoản (token có thể đổi sau khi cài lại app)
+            store.registerPushToken()
             CoroutineScope(Dispatchers.IO).launch {
                 val cloud = store.load(fbUser.uid) ?: return@launch
                 val localHa = preferencesManager.haConfigFlow.value
@@ -170,6 +172,7 @@ class AuthRepositoryImpl(
                 haBaseUrl = preferencesManager.haConfigFlow.value?.serverUrl ?: ""
             )
             preferencesManager.saveUser(user)
+            cloudStore?.registerPushToken()
             Result.success(user)
         } catch (e: FirebaseAuthInvalidCredentialsException) {
             Result.failure(IllegalArgumentException("Mã OTP không chính xác hoặc đã hết hạn"))
@@ -262,6 +265,8 @@ class AuthRepositoryImpl(
     }
 
     override suspend fun signOut() {
+        // Gỡ FCM token khỏi tài khoản trước khi đăng xuất (cần còn đăng nhập để ghi Firestore)
+        cloudStore?.unregisterPushToken()
         try {
             firebaseAuth.signOut()
         } catch (_: Exception) {}

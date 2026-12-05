@@ -48,6 +48,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -196,6 +197,22 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
                 NetworkSettingCard(
                     onClick = onOpenNetwork,
+                    surfaceColor = surfaceColor,
+                    borderColor = borderColor,
+                    textPrimary = textPrimary,
+                    textSecondary = textSecondary
+                )
+            }
+
+            // 2c. Thông báo đẩy (FCM) theo từng thiết bị
+            item {
+                SectionHeader(
+                    icon = Icons.Rounded.Notifications,
+                    title = "Thông Báo",
+                    textPrimary = textPrimary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                NotificationSettingsCard(
                     surfaceColor = surfaceColor,
                     borderColor = borderColor,
                     textPrimary = textPrimary,

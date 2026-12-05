@@ -7,10 +7,15 @@ import shuzuko.home.data.repository.AuthRepositoryImpl
 import shuzuko.home.data.repository.HomeAssistantRepositoryImpl
 import shuzuko.home.domain.repository.AuthRepository
 import shuzuko.home.domain.repository.HomeAssistantRepository
+import shuzuko.home.notifications.AppNotifications
 
 class ShuzukoApplication : Application() {
 
     lateinit var preferencesManager: PreferencesManager
+        private set
+
+    /** Cài đặt theo tài khoản trên Firestore (máy chủ HA, giá điện, FCM token, bật/tắt thông báo). */
+    lateinit var cloudStore: UserCloudStore
         private set
 
     lateinit var authRepository: AuthRepository
@@ -22,8 +27,9 @@ class ShuzukoApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        AppNotifications.createChannels(this)
         preferencesManager = PreferencesManager(this)
-        val cloudStore = UserCloudStore()
+        cloudStore = UserCloudStore()
         authRepository = AuthRepositoryImpl(preferencesManager, cloudStore)
         homeAssistantRepository = HomeAssistantRepositoryImpl(preferencesManager, cloudStore)
     }
