@@ -93,6 +93,24 @@ class HomeAssistantRepositoryImpl(
     // Entity ID của từng chỉ số cân (weight, bcm, ecw, icw, score...) tìm thấy ở lần đồng bộ gần nhất,
     // dùng để lấy lịch sử THẬT của mọi chỉ số từ Home Assistant thay vì tự ước tính.
     @Volatile private var lastScaleMetricEntityIds: Map<String, String> = emptyMap()
+    @Volatile private var scaleSyncJob: Job? = null
+
+    /** Thực thể thuộc cân: các cảm biến chỉ số đã nhận diện, hoặc thực thể gốc bodymiscale.<tên>. */
+    private fun isScaleEntity(entityIdLower: String): Boolean =
+        entityIdLower.startsWith("bodymiscale.") ||
+            lastScaleMetricEntityIds.values.any { it.equals(entityIdLower, ignoreCase = true) }
+
+    /**
+     * Có lần cân mới: chờ ~4s cho bodymiscale tính xong cả loạt chỉ số (nó còn tính lại khi có trở kháng),
+     * rồi đồng bộ một lần để Trang chủ / tab Sức khỏe tự cập nhật mà không cần bấm tải lại.
+     */
+    private fun scheduleScaleSync() {
+        scaleSyncJob?.cancel()
+        scaleSyncJob = repoScope.launch {
+            delay(4000L)
+            syncAll(force = true)
+        }
+    }
 
     // Nồi chiên không dầu Mi Smart Air Fryer
     private val _airFryerDataFlow = MutableStateFlow<AirFryerData?>(null)
@@ -1545,7 +1563,9 @@ class HomeAssistantRepositoryImpl(
                     friendlyName.contains("bmr") || friendlyName.contains("chuyển hóa") || friendlyName.contains("trao đổi chất") ||
                     entityId.contains("body_score") || entityId.contains("body_type") ||
                     entityId.contains("visceral") || entityId.contains("protein") ||
-                    entityId.contains("lean_mass") || entityId.contains("fat_free")
+                    entityId.contains("lean_mass") || entityId.contains("fat_free") ||
+                    // sensor.<tên>_weight của bodymiscale: tên không có từ khoá nào ở trên, nhận qua thuộc tính "ideal"
+                    (entityId.startsWith("sensor.") && entityId.endsWith("_weight") && attrs.has("ideal"))
 
             if (isScaleRelated) {
                 // Đọc từ attributes nếu entity gộp dữ liệu
@@ -3225,6 +3245,12 @@ class HomeAssistantRepositoryImpl(
 
         // Nồi chiên: cập nhật riêng (thời gian còn lại, trạng thái nấu...) rồi thôi
         if (handleFryerRealtime(newState.optString("entity_id", ""), newState)) return
+
+        // Cân: bodymiscale cập nhật ~20 cảm biến mỗi lần cân → gom lại, đồng bộ cân + lịch sử một lần
+        if (isScaleEntity(entityId)) {
+            scheduleScaleSync()
+            return
+        }
 
         // Chỉ nhận sự kiện từ đúng entity đã nhận diện ở lần đồng bộ đầy đủ; nếu chưa biết thì giữ hành vi dò tìm cũ
         fun isKnownOrUnset(knownId: String?) = knownId.isNullOrBlank() || knownId.equals(entityId, ignoreCase = true)
