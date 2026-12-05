@@ -2206,7 +2206,8 @@ class HomeAssistantRepositoryImpl(
             }
             val device = pcDeviceId ?: resolveDeviceId("sensor.${pc.prefix}_load")?.also { pcDeviceId = it }
                 ?: return@withContext Result.failure(IllegalStateException("Không tìm thấy thiết bị System Bridge trên Home Assistant"))
-            callHaService("system_bridge", "power_command", JSONObject().put("bridge", device).put("command", action.command))
+            // HA bắt buộc lệnh này trả kết quả (gọi thiếu ?return_response thì báo 400)
+            callHaService("system_bridge", "power_command", JSONObject().put("bridge", device).put("command", action.command), returnResponse = true)
         }
         if (result.isSuccess && PcSupport.pendingTimeoutMs(action) > 0) {
             pcPending = action
@@ -2259,17 +2260,23 @@ class HomeAssistantRepositoryImpl(
         }
     }
 
-    private fun callHaService(domain: String, service: String, data: JSONObject): Result<Boolean> {
+    /** [returnResponse]: bắt buộc với các dịch vụ chỉ chạy khi người gọi nhận kết quả (vd system_bridge.*). */
+    private fun callHaService(domain: String, service: String, data: JSONObject, returnResponse: Boolean = false): Result<Boolean> {
         val config = _configFlow.value ?: preferencesManager.haConfigFlow.value
         if (config == null || !config.isConnected) return Result.failure(IllegalStateException("Chưa kết nối Home Assistant"))
         return try {
             val request = Request.Builder()
-                .url("${normalizeUrl(config.serverUrl)}/api/services/$domain/$service")
+                .url("${normalizeUrl(config.serverUrl)}/api/services/$domain/$service" + if (returnResponse) "?return_response" else "")
                 .header("Authorization", "Bearer ${config.accessToken.trim()}")
                 .post(data.toString().toRequestBody("application/json".toMediaType()))
                 .build()
             client.newCall(request).execute().use { r ->
-                if (r.isSuccessful) Result.success(true) else Result.failure(IllegalStateException("Home Assistant báo lỗi ${r.code}"))
+                if (r.isSuccessful) {
+                    Result.success(true)
+                } else {
+                    val reason = runCatching { JSONObject(r.body?.string().orEmpty()).optString("message") }.getOrNull()
+                    Result.failure(IllegalStateException("Home Assistant báo lỗi ${r.code}" + (reason?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "")))
+                }
             }
         } catch (e: Exception) {
             Result.failure(e)
