@@ -24,6 +24,7 @@
 ## Mục lục
 
 - [Giới thiệu](#giới-thiệu)
+- [Ảnh giao diện](#ảnh-giao-diện)
 - [Tính năng](#tính-năng)
 - [Kiến trúc](#kiến-trúc)
 - [Công nghệ](#công-nghệ)
@@ -38,6 +39,12 @@
 Shuzuko Home gom các thiết bị trong nhà về một ứng dụng gọn, tiếng Việt, dễ dùng hằng ngày. Mọi số liệu lấy trực tiếp từ **Home Assistant** của bạn qua REST API và WebSocket (cập nhật realtime). Ứng dụng không tự bịa số liệu: chỗ nào Home Assistant chưa có dữ liệu thì hiện `--`.
 
 Tài khoản đăng nhập bằng số điện thoại (Firebase Auth). Cấu hình máy chủ Home Assistant, giá điện và lựa chọn thông báo được lưu theo tài khoản trên Firestore, nên cài lại app hay đổi máy là có lại ngay.
+
+## Ảnh giao diện
+
+| Trang chủ | Điện năng | Sức khỏe | Cài đặt |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/screenshots/home.png" width="200" alt="Trang chủ"> | <img src="docs/screenshots/energy.png" width="200" alt="Điện năng"> | <img src="docs/screenshots/health.png" width="200" alt="Sức khỏe"> | <img src="docs/screenshots/settings.png" width="200" alt="Cài đặt"> |
 
 ## Tính năng
 
