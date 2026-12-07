@@ -9,6 +9,12 @@ on:
   push:
     branches:
       - main # Chạy tự động khi push code lên nhánh main
+    # Không build lại app khi chỉ đổi tài liệu, notifier trên Pi, ảnh cửa hàng hay trang chính sách
+    paths-ignore:
+      - '**.md'
+      - 'notifier/**'
+      - 'store-assets/**'
+      - 'cloudflare-pages-*/**'
   workflow_dispatch: # Cho phép bạn bấm chạy thủ công trên GitHub
 
 jobs:
