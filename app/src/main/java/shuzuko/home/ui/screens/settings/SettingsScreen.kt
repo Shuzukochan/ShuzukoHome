@@ -111,6 +111,7 @@ fun SettingsScreen(
     var showDisconnectHaDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
     var showElectricityPriceDialog by remember { mutableStateOf(false) }
+    var showRenameDialog by remember { mutableStateOf(false) }
 
     // Mở thẳng hộp thoại kết nối khi được chuyển tới từ màn hình "Kết nối Home Assistant"
     androidx.compose.runtime.LaunchedEffect(openHaConfigOnStart) {
@@ -164,7 +165,8 @@ fun SettingsScreen(
                     surfaceColor = surfaceColor,
                     borderColor = borderColor,
                     textPrimary = textPrimary,
-                    textSecondary = textSecondary
+                    textSecondary = textSecondary,
+                    onEditName = { showRenameDialog = true }
                 )
             }
 
@@ -412,6 +414,13 @@ fun SettingsScreen(
     }
 
     // Dialog xác nhận Đăng xuất
+    if (showRenameDialog) {
+        RenameUserDialog(
+            currentName = user?.displayName.orEmpty(),
+            onDismiss = { showRenameDialog = false }
+        )
+    }
+
     if (showLogoutDialog) {
         AlertDialog(
             onDismissRequest = { showLogoutDialog = false },
@@ -499,7 +508,8 @@ private fun UserProfileCard(
     surfaceColor: Color,
     borderColor: Color,
     textPrimary: Color,
-    textSecondary: Color
+    textSecondary: Color,
+    onEditName: () -> Unit
 ) {
     val displayName = user?.displayName?.takeIf { it.isNotBlank() } ?: "Người dùng"
     val phone = user?.phoneNumber?.takeIf { it.isNotBlank() } ?: "Chưa có số"
@@ -540,12 +550,25 @@ private fun UserProfileCard(
             Spacer(modifier = Modifier.width(16.dp))
 
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = displayName,
-                    color = textPrimary,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onEditName)
+                ) {
+                    Text(
+                        text = displayName,
+                        color = textPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = "Đổi tên",
+                        tint = textSecondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(4.dp))
 
@@ -1681,4 +1704,50 @@ private fun NetworkSettingCard(
             tint = textSecondary
         )
     }
+}
+
+/** Đổi tên hiển thị: cập nhật cả hồ sơ Firebase Auth, tài liệu users/{uid} trên Firestore và bộ nhớ trên máy. */
+@Composable
+private fun RenameUserDialog(currentName: String, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf(currentName) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val clean = name.trim()
+
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = { Text("Đổi tên", fontWeight = FontWeight.Bold) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(40); error = null },
+                    label = { Text("Tên hiển thị") },
+                    singleLine = true,
+                    enabled = !saving,
+                    isError = error != null,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                error?.let {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !saving && clean.isNotEmpty() && clean != currentName.trim(),
+                onClick = {
+                    scope.launch {
+                        saving = true
+                        val result = ShuzukoApplication.instance.authRepository.updateUserName(clean)
+                        saving = false
+                        if (result.isSuccess) onDismiss() else error = result.exceptionOrNull()?.message ?: "Không lưu được tên"
+                    }
+                }
+            ) { Text(if (saving) "Đang lưu…" else "Lưu", fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text("Huỷ") } }
+    )
 }

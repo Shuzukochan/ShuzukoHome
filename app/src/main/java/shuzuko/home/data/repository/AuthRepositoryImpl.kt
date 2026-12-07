@@ -50,8 +50,20 @@ class AuthRepositoryImpl(
         val name = fbUser?.displayName ?: currentUser?.displayName
         val uid = fbUser?.uid ?: currentUser?.uid
         val phone = fbUser?.phoneNumber ?: currentUser?.phoneNumber ?: ""
-        if (!uid.isNullOrBlank() && !name.isNullOrBlank()) {
-            syncUserToFirestore(uid, phone, name)
+        if (!uid.isNullOrBlank()) {
+            // Tên trên Firestore là bản chính (đổi trong app hoặc sửa tay trên Firebase Console):
+            // nếu đã có thì lấy về máy, chưa có thì mới đẩy tên trên máy lên — không ghi đè tên trên cloud.
+            CoroutineScope(Dispatchers.IO).launch {
+                val cloudName = try {
+                    withTimeoutOrNull(5000L) {
+                        firestore.collection("users").document(uid).get().await().getString("displayName")
+                    }
+                } catch (_: Exception) { null }
+                when {
+                    !cloudName.isNullOrBlank() && cloudName != name -> applyCloudName(cloudName)
+                    cloudName.isNullOrBlank() && !name.isNullOrBlank() -> syncUserToFirestore(uid, phone, name)
+                }
+            }
         }
         // Người dùng cũ đã cài đặt trước khi có tính năng lưu cloud → đẩy cài đặt trên máy lên tài khoản,
         // nhưng CHỈ khi cloud chưa có (tránh máy cũ ghi đè cài đặt mới hơn từ máy khác)
@@ -219,6 +231,16 @@ class AuthRepositoryImpl(
         preferencesManager.saveUser(updatedUser)
 
         return Result.success(updatedUser)
+    }
+
+    /** Dùng tên lấy từ Firestore: cập nhật máy (giao diện đổi ngay) và hồ sơ Firebase Auth cho khớp. */
+    private suspend fun applyCloudName(cloudName: String) {
+        preferencesManager.currentUserFlow.value?.let { preferencesManager.saveUser(it.copy(displayName = cloudName)) }
+        try {
+            withTimeoutOrNull(5000L) {
+                firebaseAuth.currentUser?.updateProfile(userProfileChangeRequest { displayName = cloudName })?.await()
+            }
+        } catch (_: Exception) {}
     }
 
     private fun syncUserToFirestore(uid: String, phone: String, displayName: String) {
