@@ -13,6 +13,7 @@
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)
 ![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.10-18BCF2?logo=homeassistant&logoColor=white)
 ![Firebase](https://img.shields.io/badge/Firebase-Auth%20%C2%B7%20Firestore%20%C2%B7%20FCM-FFCA28?logo=firebase&logoColor=black)
+![License](https://img.shields.io/badge/License-MIT-green)
 
 <img src="store-assets/feature-graphic-1024x500.png" width="720" alt="Shuzuko Home" />
 
@@ -30,6 +31,7 @@
 - [Bắt đầu](#bắt-đầu)
 - [Phát hành](#phát-hành)
 - [Quyền riêng tư](#quyền-riêng-tư)
+- [Giấy phép](#giấy-phép)
 
 ## Giới thiệu
 
@@ -169,6 +171,12 @@ App chỉ lưu trên cloud những gì cần để đồng bộ giữa các máy
 
 Ứng dụng đang được dùng hằng ngày và phát triển tiếp. Lỗi phát hiện được sửa qua Pull Request.
 
+## Giấy phép
+
+Mã nguồn phát hành theo [MIT License](LICENSE).
+
+Tên **Shuzuko Home**, biểu tượng ứng dụng và ảnh quảng bá trong `store-assets/` không nằm trong phạm vi giấy phép — vui lòng không dùng chúng cho bản phát hành của bạn.
+
 ---
 
-<div align="center">© 2026 Shuzuko. All rights reserved.</div>
+<div align="center">© 2026 Shuzuko</div>
