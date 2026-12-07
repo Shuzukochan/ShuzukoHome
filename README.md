@@ -20,6 +20,17 @@
 
 ---
 
+## Mục lục
+
+- [Giới thiệu](#giới-thiệu)
+- [Tính năng](#tính-năng)
+- [Kiến trúc](#kiến-trúc)
+- [Công nghệ](#công-nghệ)
+- [Yêu cầu phía Home Assistant](#yêu-cầu-phía-home-assistant)
+- [Bắt đầu](#bắt-đầu)
+- [Phát hành](#phát-hành)
+- [Quyền riêng tư](#quyền-riêng-tư)
+
 ## Giới thiệu
 
 Shuzuko Home gom các thiết bị trong nhà về một ứng dụng gọn, tiếng Việt, dễ dùng hằng ngày. Mọi số liệu lấy trực tiếp từ **Home Assistant** của bạn qua REST API và WebSocket (cập nhật realtime). Ứng dụng không tự bịa số liệu: chỗ nào Home Assistant chưa có dữ liệu thì hiện `--`.

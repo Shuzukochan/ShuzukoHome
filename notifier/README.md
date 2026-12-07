@@ -14,7 +14,7 @@ Người dùng bật/tắt từng loại trong app (**Cài đặt → Thông bá
 ## Cài đặt trên Pi
 
 1. Sao chép thư mục này lên Pi, vd `~/shuzuko-notifier`.
-2. **Khoá Firebase** (bạn tự làm, không gửi file này qua chat):
+2. **Khoá Firebase** (giữ kín, không commit hay chia sẻ file này):
    Firebase Console → ⚙️ Project settings → **Service accounts** → **Generate new private key**,
    rồi đặt file tải về thành `~/shuzuko-notifier/secrets/service-account.json`.
 3. **Token Home Assistant riêng**: HA → Hồ sơ → Bảo mật → Long-lived access tokens → tạo token `shuzuko-notifier`.
