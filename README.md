@@ -180,10 +180,6 @@ App chỉ lưu trên cloud những gì cần để đồng bộ giữa các máy
 
 ## Giấy phép
 
-Mã nguồn phát hành theo [MIT License](LICENSE).
+Phát hành theo [MIT License](LICENSE) · © 2026 Shuzukochan
 
 Tên **Shuzuko Home**, biểu tượng ứng dụng và ảnh quảng bá trong `store-assets/` không nằm trong phạm vi giấy phép — vui lòng không dùng chúng cho bản phát hành của bạn.
-
----
-
-<div align="center">© 2026 Shuzuko</div>
