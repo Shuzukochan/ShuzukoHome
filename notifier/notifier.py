@@ -5,6 +5,7 @@ Nghe sự kiện state_changed của HA qua WebSocket (realtime) và gửi thôn
   - energy_daily : tổng kết số điện + tiền điện hôm nay (mặc định 23:59)
   - breaker_alert: aptomat ngắt/có điện lại, dòng rò, nhiệt độ, điện áp bất thường, lỗi thiết bị
   - fryer        : nồi chiên đã đủ nóng, nấu xong, tự huỷ làm nóng
+  - cooker       : bếp từ nấu xong, không thấy nồi, báo lỗi hoặc quá nhiệt
   - health       : kết quả sau mỗi lần cân
 
 Người nhận: mọi tài khoản trong Firestore `users/{uid}` có `fcmTokens`; loại nào bị tắt ở
@@ -201,6 +202,7 @@ class Rules:
         self.fryer_preheat_done_at: float | None = None
         self.fryer_last_left: float | None = None
         self.fryer_watch: asyncio.Task | None = None
+        self.cooker_state: str | None = None
         self.weigh_task: asyncio.Task | None = None
         self.weight_before: float | None = None
         self.scale_last_event = 0.0
@@ -233,8 +235,12 @@ class Rules:
             self.fryer_status = st["attributes"].get("air_fryer.status")
             if self.fryer_status in FRYER_ACTIVE:
                 self.start_fryer_watch()
+        cst = by_id.get(E.get("cooker_state", ""))
+        if cst and usable(cst["state"]):
+            self.cooker_state = cst["state"].upper()
         self.weight_before = num(by_id.get(E["weight"]))
-        log.info("Đã nạp trạng thái: nồi chiên=%s, cân=%s", self.fryer_status, self.weight_before)
+        log.info("Đã nạp trạng thái: nồi chiên=%s, bếp từ=%s, cân=%s",
+                 self.fryer_status, self.cooker_state, self.weight_before)
 
     async def on_state_changed(self, eid: str, old: dict | None, new: dict | None):
         if not new:
@@ -265,6 +271,22 @@ class Rules:
             await self.fryer(new)
         elif eid == E["fryer_left_time"]:
             self.fryer_last_left = num(new)
+        elif eid == E.get("cooker_state"):
+            await self.cooker(ns)
+        elif eid == E.get("cooker_fault"):
+            if usable(ns) and ns.upper() != "NONE" and ns != os_ and usable(os_):
+                await self.notify("cooker", "cooker", "🚨 Bếp từ báo lỗi",
+                                  f"Bếp từ ZCL01M báo lỗi: {ns}. Kiểm tra bếp và nguồn điện ngay.", tag="cooker_fault")
+        elif eid == E.get("cooker_igbt_temp"):
+            await self.threshold_alert("cooker_igbt", num(new), TH.get("cooker_igbt_warn_c", 80), above=True,
+                                       title="🌡️ IGBT bếp từ quá nóng",
+                                       body=lambda v: f"Nhiệt độ IGBT bếp từ đang ở {fmt_num(v, 0)}°C (ngưỡng {TH.get('cooker_igbt_warn_c', 80)}°C). Kiểm tra quạt tản nhiệt hoặc giảm mức lửa.",
+                                       category="cooker", pref_key="cooker")
+        elif eid == E.get("cooker_pan_temp"):
+            await self.threshold_alert("cooker_pan", num(new), TH.get("cooker_pan_warn_c", 220), above=True,
+                                       title="🔥 Đáy nồi bếp từ quá nóng",
+                                       body=lambda v: f"Nhiệt độ đáy nồi đạt {fmt_num(v, 0)}°C (ngưỡng {TH.get('cooker_pan_warn_c', 220)}°C). Kiểm tra tránh cạn nước hoặc cháy khét.",
+                                       category="cooker", pref_key="cooker")
         elif eid == E["weight"]:
             if usable(ns) and ns != os_:
                 if self.weigh_task:
@@ -289,7 +311,8 @@ class Rules:
             await self.notify("breaker_alert", "breaker", "✅ Đã có điện trở lại",
                               f"Aptomat đã đóng điện lúc {t}.", tag="breaker_switch")
 
-    async def threshold_alert(self, key, value, limit, above, title, body):
+    async def threshold_alert(self, key, value, limit, above, title, body,
+                              category="breaker_alert", pref_key="breaker"):
         """Cảnh báo khi vượt ngưỡng; chỉ báo lại sau khi đã trở về bình thường (có trễ 10%) hoặc quá thời gian chờ."""
         if value is None:
             return
@@ -299,7 +322,32 @@ class Rules:
             self.armed[key] = True
         if crossed and self.armed.get(key, True) and self.cooled(key, TH["alert_cooldown_min"]):
             self.armed[key] = False
-            await self.notify("breaker_alert", "breaker", title, body(value), tag=key)
+            await self.notify(category, pref_key, title, body(value), tag=key)
+
+    # ---- bếp từ (MQTT ZCL01M)
+    async def cooker(self, new_state: str | None):
+        if not usable(new_state):
+            return
+        st = new_state.upper()
+        prev, self.cooker_state = self.cooker_state, st
+        if st == prev:
+            return
+        log.info("Bếp từ: %s → %s", prev, st)
+        if st == "COMPLETE":
+            pan = num(await self.ha.state(E["cooker_pan_temp"])) if E.get("cooker_pan_temp") else None
+            note = f" Nhiệt độ đáy nồi hiện tại {fmt_num(pan, 0)}°C." if pan is not None else ""
+            await self.notify("cooker", "cooker", "🍳 Bếp từ đã nấu xong",
+                              f"Hẹn giờ nấu trên bếp từ đã hoàn tất.{note}", tag="cooker_state")
+        elif st == "NO_PAN" and prev in ("COOKING", "STARTING", "READY"):
+            if self.cooled("cooker_no_pan", TH.get("cooker_no_pan_cooldown_min", 5)):
+                await self.notify("cooker", "cooker", "⚠️ Bếp từ không thấy nồi",
+                                  "Bếp đang bật nhưng không phát hiện nồi trên mặt bếp. Đặt nồi lại hoặc bấm Dừng nấu.",
+                                  tag="cooker_state")
+        elif st == "FAULT":
+            fault_st = await self.ha.state(E["cooker_fault"]) if E.get("cooker_fault") else None
+            fault = fault_st.get("state") if fault_st and usable(fault_st.get("state")) else None
+            detail = f"Mã lỗi: {fault}." if fault and fault.upper() != "NONE" else "Kiểm tra bếp và nguồn điện ngay."
+            await self.notify("cooker", "cooker", "🚨 Bếp từ báo lỗi", detail, tag="cooker_fault")
 
     # ---- nồi chiên
     async def fryer(self, new: dict):

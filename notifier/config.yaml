@@ -21,6 +21,12 @@ entities:
   fryer_target_temperature: number.careli_maf02_a882_target_temperature
   fryer_target_time: number.careli_maf02_a882_target_time
 
+  # Bếp từ Xiaomi Mijia ZCL01M (MQTT)
+  cooker_state: sensor.bep_tu_zcl01m_trang_thai
+  cooker_fault: sensor.bep_tu_zcl01m_loi
+  cooker_pan_temp: sensor.bep_tu_zcl01m_nhiet_do_day_noi
+  cooker_igbt_temp: sensor.bep_tu_zcl01m_nhiet_do_igbt
+
   # Cân (bodymiscale, hồ sơ "uy")
   weight: sensor.uy_weight
   body_score: sensor.uy_body_score
@@ -37,3 +43,6 @@ thresholds:
   weigh_quiet_s: 4             # gửi khi các chỉ số cân đã yên 4s (bodymiscale tính xong trong ~1s)
   weigh_debounce_s: 20         # chờ tối đa 20s sau khi cân
   fryer_poll_s: 5              # khi nồi đang nấu/tạm dừng, tự hỏi nồi mỗi 5s (HA chỉ cập nhật ~60s/lần)
+  cooker_igbt_warn_c: 80       # cảnh báo quá nhiệt IGBT bếp từ
+  cooker_pan_warn_c: 220       # cảnh báo đáy nồi bếp từ quá nóng (nguy cơ cạn nước/cháy khét)
+  cooker_no_pan_cooldown_min: 5 # tránh gửi lặp liên tục khi nhấc nồi lên đặt xuống

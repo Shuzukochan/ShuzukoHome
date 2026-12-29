@@ -7,6 +7,7 @@ Dịch vụ nhỏ chạy trên Raspberry Pi cạnh Home Assistant. Nó nghe sự
 | Tổng kết điện hằng ngày | 23:59 mỗi ngày: số điện + tiền điện hôm nay và tháng này (theo cấu hình giá trong app) |
 | Aptomat & an toàn điện | Aptomat ngắt / có điện lại, dòng rò ≥ 10 mA, nhiệt độ aptomat ≥ 65°C, điện áp ≥ 255 V hoặc ≤ 180 V, thiết bị báo lỗi |
 | Nồi chiên | Đã đủ nóng (rút rổ cho đồ ăn vào), nấu xong, tự huỷ làm nóng |
+| Bếp từ | Nấu xong, không thấy nồi khi đang nấu, báo lỗi, quá nhiệt IGBT / đáy nồi |
 | Sức khỏe | Sau mỗi lần cân: cân nặng, chênh lệch, điểm thể chất, mỡ, BMI |
 
 Người dùng bật/tắt từng loại trong app (**Cài đặt → Thông báo**); notifier đọc lựa chọn đó từ Firestore trước khi gửi.

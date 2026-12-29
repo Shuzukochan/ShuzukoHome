@@ -111,12 +111,14 @@ class UserCloudStore(
         val energyDaily: Boolean = true,
         val breaker: Boolean = true,
         val fryer: Boolean = true,
+        val cooker: Boolean = true,
         val health: Boolean = true
     ) {
         fun isOn(key: String): Boolean = when (key) {
             "energyDaily" -> energyDaily
             "breaker" -> breaker
             "fryer" -> fryer
+            "cooker" -> cooker
             "health" -> health
             else -> true
         }
@@ -125,6 +127,7 @@ class UserCloudStore(
             "energyDaily" -> copy(energyDaily = on)
             "breaker" -> copy(breaker = on)
             "fryer" -> copy(fryer = on)
+            "cooker" -> copy(cooker = on)
             "health" -> copy(health = on)
             else -> this
         }
@@ -141,6 +144,7 @@ class UserCloudStore(
                     energyDaily = m["energyDaily"] as? Boolean ?: true,
                     breaker = m["breaker"] as? Boolean ?: true,
                     fryer = m["fryer"] as? Boolean ?: true,
+                    cooker = m["cooker"] as? Boolean ?: true,
                     health = m["health"] as? Boolean ?: true
                 )
             }
@@ -156,6 +160,7 @@ class UserCloudStore(
             "energyDaily" to prefs.energyDaily,
             "breaker" to prefs.breaker,
             "fryer" to prefs.fryer,
+            "cooker" to prefs.cooker,
             "health" to prefs.health
         ))
     }

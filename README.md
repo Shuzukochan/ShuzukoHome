@@ -56,9 +56,10 @@ Tài khoản đăng nhập bằng số điện thoại (Firebase Auth). Cấu h�
 | **Sức khỏe** | Dữ liệu cân thông minh qua `bodymiscale`: cân nặng, điểm thể chất, mỡ, cơ, nước, BMI và các chỉ số khác; lịch sử và xu hướng; tự cập nhật ngay sau mỗi lần cân |
 | **Đèn** | Bật/tắt, độ sáng, nhiệt độ màu, màu RGB, đổi tên; tắt tất cả |
 | **Nồi chiên không dầu** | Nấu theo nhiệt độ/thời gian hoặc công thức mẫu, làm nóng trước, tạm dừng/tiếp tục/huỷ, theo dõi thời gian còn lại; xử lý đúng luồng làm nóng của nồi (đủ nóng → rút rổ → tự nấu, tự huỷ sau ~1 phút) |
+| **Bếp từ** | Theo dõi thời gian thực bếp từ MQTT (ZCL01M): trạng thái nấu, chế độ mức lửa/nhiệt độ, hẹn giờ còn lại, nhiệt độ đáy nồi, nhiệt độ IGBT, điện áp, tải R21, phát hiện nồi, cảnh báo lỗi và nút dừng nấu từ xa |
 | **Máy tính** | Bật máy từ xa (Wake on LAN), trạng thái bật/tắt (Ping); CPU, RAM, GPU, nhiệt độ, ổ đĩa, thời gian bật máy; ngủ, khoá, khởi động lại, tắt máy, ngủ đông, đăng xuất; điều khiển media đang phát (System Bridge) |
 | **Mạng** | Router Xiaomi qua MiWiFi: trạng thái Internet, tốc độ, thiết bị đang kết nối, bật/tắt Wi-Fi, khởi động lại router |
-| **Thông báo đẩy** | Tổng kết điện lúc 23:59 mỗi ngày; cảnh báo aptomat và an toàn điện; nồi chiên đủ nóng/nấu xong/tự huỷ; kết quả sau mỗi lần cân. Bật/tắt từng loại trong **Cài đặt → Thông báo** |
+| **Thông báo đẩy** | Tổng kết điện lúc 23:59 mỗi ngày; cảnh báo aptomat và an toàn điện; nồi chiên đủ nóng/nấu xong/tự huỷ; bếp từ nấu xong/không thấy nồi/báo lỗi/quá nhiệt; kết quả sau mỗi lần cân. Bật/tắt từng loại trong **Cài đặt → Thông báo** |
 
 ## Kiến trúc
 
@@ -120,6 +121,7 @@ cloudflare-pages-*/     # Trang chính sách quyền riêng tư và yêu cầu x
 | Thiết bị | Integration |
 |---|---|
 | Aptomat, nồi chiên, đèn Xiaomi/Yeelight | [hass-xiaomi-miot](https://github.com/al-one/hass-xiaomi-miot) |
+| Bếp từ Xiaomi Mijia ZCL01M | [MQTT Discovery](https://www.home-assistant.io/integrations/mqtt/) (`sensor.bep_tu_zcl01m_*`) |
 | Cân thông minh | [bodymiscale](https://github.com/dckiller51/bodymiscale) |
 | Router Xiaomi | [MiWiFi](https://github.com/dmamontov/hass-miwifi) |
 | Điện năng theo ngày/tháng | `utility_meter` (vd `sensor.dien_hom_nay`, `sensor.dien_thang_nay`) |

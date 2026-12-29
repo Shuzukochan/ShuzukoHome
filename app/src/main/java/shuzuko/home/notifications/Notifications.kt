@@ -38,6 +38,10 @@ enum class NotificationCategory(
         "fryer", "fryer", "Nồi chiên",
         "Đã đủ nóng, nấu xong, nồi tự huỷ làm nóng", NotificationManager.IMPORTANCE_HIGH
     ),
+    COOKER(
+        "cooker", "cooker", "Bếp từ",
+        "Nấu xong, không thấy nồi, báo lỗi hoặc quá nhiệt", NotificationManager.IMPORTANCE_HIGH
+    ),
     HEALTH(
         "health", "health", "Sức khỏe",
         "Kết quả sau mỗi lần cân", NotificationManager.IMPORTANCE_DEFAULT

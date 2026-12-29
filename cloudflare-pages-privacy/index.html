@@ -388,7 +388,7 @@
         <div class="meta-info">
             <span>Ứng dụng: <strong>Shuzuko Home</strong></span>
             <span>Package: <code>shuzuko.home</code></span>
-            <span>Hiệu lực: <strong>05/10/2026</strong></span>
+            <span>Hiệu lực: <strong>29/12/2026</strong></span>
         </div>
     </header>
 
@@ -403,33 +403,34 @@
         <div class="content-section">
             <h2><span class="section-num">2</span> Thông tin tiếp nhận và Mục đích sử dụng</h2>
             <ul>
-                <li><strong>Thông tin tài khoản:</strong> Khi bạn đăng nhập hoặc đăng ký tài khoản qua Google Firebase Authentication, ứng dụng tiếp nhận email, tên hiển thị và ID người dùng để định danh và bảo vệ tài khoản của bạn.</li>
-                <li><strong>Cấu hình máy chủ Home Assistant:</strong> Người dùng cấu hình địa chỉ máy chủ (Server URL) và mã truy cập (Long-Lived Access Token) để ứng dụng có thể hiển thị dữ liệu nhà bạn.</li>
+                <li><strong>Thông tin tài khoản:</strong> Khi bạn đăng nhập hoặc đăng ký tài khoản bằng số điện thoại (OTP) qua Google Firebase Authentication, ứng dụng lưu trữ số điện thoại, tên hiển thị và ID người dùng (UID) để định danh và đồng bộ tài khoản của bạn.</li>
+                <li><strong>Cấu hình đồng bộ theo tài khoản (Cloud Firestore):</strong> Để bạn có thể đổi máy hoặc cài lại ứng dụng mà không cần thiết lập lại từ đầu, ứng dụng lưu trữ cấu hình máy chủ Home Assistant (Server URL, Long-Lived Access Token), cài đặt giá điện, tùy chọn bật/tắt thông báo và mã thiết bị nhận thông báo đẩy (FCM Token) trong tài liệu riêng biệt gắn với UID tài khoản của bạn trên Google Cloud Firestore.</li>
             </ul>
 
             <div class="callout">
-                <strong>Cam kết bảo mật tuyệt đối cho Token Home Assistant:</strong>
-                <p>Mã Access Token và URL máy chủ Home Assistant được <strong>lưu trữ cục bộ 100% trên bộ nhớ mã hóa của chính điện thoại bạn</strong>. Ứng dụng kết nối trực tiếp từ máy của bạn tới máy chủ Home Assistant cá nhân qua giao thức bảo mật (HTTPS / WebSocket WSS). Chúng tôi <strong>không bao giờ thu thập, chuyển tiếp hay lưu trữ</strong> các thông tin này lên bất kỳ máy chủ trung gian nào.</p>
+                <strong>Cam kết bảo mật cho cấu hình Home Assistant:</strong>
+                <p>Dữ liệu cấu hình trên Cloud Firestore được bảo vệ bằng quy tắc bảo mật theo tài khoản (chỉ chính chủ tài khoản đã xác thực mới có quyền đọc/ghi). Mọi kết nối từ ứng dụng tới Firebase và máy chủ Home Assistant đều truyền tải an toàn, và chúng tôi <strong>không bao giờ chia sẻ, khai thác hay bán</strong> thông tin truy cập của bạn cho bất kỳ bên thứ ba nào. Bạn có thể ngắt kết nối và xóa cấu hình Home Assistant khỏi cloud bất cứ lúc nào trong mục <em>Cài đặt</em>.</p>
             </div>
 
             <ul>
-                <li><strong>Dữ liệu cảm biến & chỉ số điện năng:</strong> Các thông số như công suất tiêu thụ (W), điện áp (V), dòng điện (A), dòng rò (mA), nhiệt độ (°C) và trạng thái đóng/ngắt Aptomat được truyền trực tiếp từ máy chủ Home Assistant của bạn về điện thoại để hiển thị tức thì theo thời gian thực (Zero-delay Realtime). Dữ liệu này không bị thu thập, phân tích hay bán cho bất kỳ bên thứ ba nào.</li>
+                <li><strong>Dữ liệu cảm biến, sức khỏe &amp; thiết bị:</strong> Các thông số như điện năng (W, V, A, kWh), chỉ số cân thông minh, trạng thái đèn, nồi chiên, router và máy tính được đọc trực tiếp từ máy chủ Home Assistant cá nhân của bạn về điện thoại theo thời gian thực. Ứng dụng không thu thập, phân tích hay bán các dữ liệu này cho bên thứ ba.</li>
             </ul>
         </div>
 
         <div class="content-section">
             <h2><span class="section-num">3</span> Quyền truy cập ứng dụng (Android Permissions)</h2>
-            <p>Để bảo đảm an toàn dữ liệu, <strong>Shuzuko Home</strong> chỉ yêu cầu 2 quyền mạng cơ bản:</p>
+            <p>Để bảo đảm an toàn dữ liệu, <strong>Shuzuko Home</strong> chỉ yêu cầu 3 quyền tối thiểu cần thiết:</p>
             <ul>
                 <li><code>android.permission.INTERNET</code>: Cho phép ứng dụng trao đổi dữ liệu qua mạng với Firebase và máy chủ Home Assistant cá nhân của bạn.</li>
                 <li><code>android.permission.ACCESS_NETWORK_STATE</code>: Cho phép kiểm tra trạng thái mạng (Wi-Fi, 4G/5G) để tự động phục hồi kết nối WebSocket khi có mạng trở lại.</li>
+                <li><code>android.permission.POST_NOTIFICATIONS</code>: Cho phép hiển thị thông báo đẩy (Android 13+) cho tổng kết điện năng, cảnh báo aptomat, trạng thái nồi chiên và kết quả cân sức khỏe. Bạn có thể bật/tắt từng loại trong <em>Cài đặt &gt; Thông báo</em>.</li>
             </ul>
             <p>Ứng dụng <strong>hoàn toàn không yêu cầu</strong> các quyền nhạy cảm như: vị trí địa lý (Location), danh bạ (Contacts), máy ảnh (Camera), ghi âm (Microphone) hoặc bộ nhớ tệp ngoài (External Storage).</p>
         </div>
 
         <div class="content-section">
             <h2><span class="section-num">4</span> Dịch vụ của bên thứ ba (Third-party Services)</h2>
-            <p>Ứng dụng sử dụng dịch vụ của <strong>Google Firebase (Google LLC)</strong> cho tính năng xác thực tài khoản (Firebase Authentication) và lưu trữ cài đặt giao diện (Cloud Firestore). Bạn có thể xem chi tiết chính sách bảo mật của Google tại: <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">https://policies.google.com/privacy</a>.</p>
+            <p>Ứng dụng sử dụng dịch vụ của <strong>Google Firebase (Google LLC)</strong> cho xác thực tài khoản bằng số điện thoại (Firebase Authentication), đồng bộ cài đặt cá nhân (Cloud Firestore) và gửi thông báo đẩy (Firebase Cloud Messaging). Bạn có thể xem chi tiết chính sách bảo mật của Google tại: <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">https://policies.google.com/privacy</a>.</p>
         </div>
 
         <div class="content-section">
@@ -441,6 +442,7 @@
             <h2><span class="section-num">6</span> Quyền kiểm soát & Xóa dữ liệu (Data Deletion)</h2>
             <p>Chúng tôi đảm bảo quyền kiểm soát dữ liệu hoàn toàn thuộc về bạn:</p>
             <ul>
+                <li><strong>Xóa tài khoản ngay trong ứng dụng:</strong> Vào <em>Cài đặt &gt; Tài khoản &amp; Bảo mật &gt; Xóa tài khoản vĩnh viễn</em> để xóa lập tức tài khoản Firebase Authentication, toàn bộ dữ liệu trên Cloud Firestore và dữ liệu cục bộ trên máy.</li>
                 <li>Bạn có thể ngắt kết nối hoặc xóa cấu hình Home Assistant bất kỳ lúc nào tại màn hình <em>Cài đặt</em>.</li>
                 <li>Bạn có thể xóa toàn bộ dữ liệu lưu trữ cục bộ trên máy bằng cách vào: <em>Cài đặt điện thoại &gt; Ứng dụng &gt; Shuzuko Home &gt; Lưu trữ &gt; Xóa dữ liệu</em>.</li>
             </ul>
@@ -486,33 +488,34 @@
         <div class="content-section">
             <h2><span class="section-num">2</span> Information Collection & Usage</h2>
             <ul>
-                <li><strong>Account Information:</strong> When signing in with Firebase Authentication, we store your email address, display name, and unique user ID solely to authenticate and manage your login session.</li>
-                <li><strong>Home Assistant Connection Credentials:</strong> Users provide their Home Assistant Server URL and Long-Lived Access Token to fetch metrics.</li>
+                <li><strong>Account Information:</strong> When signing in with Phone OTP via Firebase Authentication, we store your phone number, display name, and unique user ID (UID) solely to authenticate and manage your account.</li>
+                <li><strong>Account-Synced Configuration (Cloud Firestore):</strong> To restore your setup across devices or reinstalls, the app stores your Home Assistant Server URL and Long-Lived Access Token, electricity pricing settings, notification preferences, and Firebase Cloud Messaging (FCM) device token under your private account document in Google Cloud Firestore.</li>
             </ul>
 
             <div class="callout">
-                <strong>Strict Home Assistant Credential Privacy Guarantee:</strong>
-                <p>Your Home Assistant Access Token and Server URL are stored <strong>strictly locally on your device in secure storage</strong>. All communication occurs directly between your mobile device and your private Home Assistant server over encrypted HTTPS / WebSocket (WSS). We <strong>never collect, relay, or store</strong> these tokens on any third-party or intermediary server.</p>
+                <strong>Home Assistant Configuration Privacy Guarantee:</strong>
+                <p>Account settings in Cloud Firestore are protected by per-user access controls so only the authenticated account owner can read or write them. We <strong>never share, analyze, or sell</strong> your credentials or configuration to third parties. You can disconnect and remove your Home Assistant configuration from the cloud at any time in <em>Settings</em>.</p>
             </div>
 
             <ul>
-                <li><strong>Sensor & Power Metrics:</strong> Real-time electricity metrics (power wattage, voltage, current, leakage, temperature, and breaker switch states) are streamed directly from your Home Assistant server to your phone for instant live display. This telemetry data is never harvested, tracked, or sold to third parties.</li>
+                <li><strong>Sensor, Health &amp; Device Telemetry:</strong> Real-time electricity metrics (W, V, A, kWh), smart scale body metrics, lighting, air fryer, router, and PC states are read directly from your personal Home Assistant server for live display. This telemetry data is never harvested, tracked, or sold to third parties.</li>
             </ul>
         </div>
 
         <div class="content-section">
             <h2><span class="section-num">3</span> Android Permissions</h2>
-            <p>To preserve device integrity and security, <strong>Shuzuko Home</strong> requests only two fundamental network permissions:</p>
+            <p>To preserve device integrity and security, <strong>Shuzuko Home</strong> requests only three minimal permissions:</p>
             <ul>
-                <li><code>android.permission.INTERNET</code>: Required to establish secure network connections with Firebase and your personal Home Assistant server.</li>
+                <li><code>android.permission.INTERNET</code>: Required to establish network connections with Firebase and your personal Home Assistant server.</li>
                 <li><code>android.permission.ACCESS_NETWORK_STATE</code>: Required to monitor connectivity (Wi-Fi / Mobile data) and automatically reconnect WebSocket streams.</li>
+                <li><code>android.permission.POST_NOTIFICATIONS</code>: Optional permission (Android 13+) to deliver push notifications for daily energy summaries, breaker alerts, air fryer status, and body scale updates. You can toggle each category in <em>Settings &gt; Notifications</em>.</li>
             </ul>
             <p>The app <strong>does not request or access</strong> sensitive permissions such as Location, Contacts, Camera, Microphone, or External Storage.</p>
         </div>
 
         <div class="content-section">
             <h2><span class="section-num">4</span> Third-Party Services</h2>
-            <p>We utilize <strong>Google Firebase (Google LLC)</strong> for secure user authentication and preference storage. For details, please review Google's Privacy Policy at: <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">https://policies.google.com/privacy</a>.</p>
+            <p>We utilize <strong>Google Firebase (Google LLC)</strong> for phone authentication (Firebase Authentication), personal configuration sync (Cloud Firestore), and push notifications (Firebase Cloud Messaging). For details, please review Google's Privacy Policy at: <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">https://policies.google.com/privacy</a>.</p>
         </div>
 
         <div class="content-section">
@@ -524,6 +527,7 @@
             <h2><span class="section-num">6</span> Data Retention & User Rights (Data Deletion)</h2>
             <p>You retain full authority over your data:</p>
             <ul>
+                <li><strong>Instant In-App Account Deletion:</strong> Go to <em>Settings &gt; Account &amp; Security &gt; Delete Account Permanently</em> to immediately erase your Firebase Authentication account, Cloud Firestore settings document, and local device data.</li>
                 <li>You can disconnect or clear Home Assistant server settings at any time within the app's <em>Settings</em> screen.</li>
                 <li>You can purge all locally stored credentials and cache via Android Settings &gt; Apps &gt; Shuzuko Home &gt; Storage &gt; Clear Data.</li>
             </ul>

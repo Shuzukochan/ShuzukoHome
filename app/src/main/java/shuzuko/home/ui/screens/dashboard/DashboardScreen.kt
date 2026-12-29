@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material.icons.rounded.Kitchen
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MonitorWeight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -52,13 +53,18 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import shuzuko.home.ShuzukoApplication
 import shuzuko.home.domain.model.AirFryerData
+import shuzuko.home.domain.model.InductionCookerData
 import shuzuko.home.domain.model.PcData
 import shuzuko.home.domain.model.PcPowerAction
 import shuzuko.home.domain.model.SmartLight
 import shuzuko.home.ui.components.HeaderSyncButton
 import shuzuko.home.ui.screens.devices.AirFryerSheet
+import shuzuko.home.ui.screens.devices.InductionCookerSheet
 import shuzuko.home.ui.screens.devices.LightControlCard
 import shuzuko.home.ui.screens.devices.PcSheet
+import shuzuko.home.ui.screens.devices.cookerPrimaryText
+import shuzuko.home.ui.screens.devices.cookerQuickStats
+import shuzuko.home.ui.screens.devices.cookerStatusColor
 import shuzuko.home.ui.screens.devices.pcQuickStats
 import shuzuko.home.ui.screens.devices.pcStatusColor
 import shuzuko.home.ui.screens.devices.fryerProgress
@@ -93,6 +99,7 @@ fun DashboardScreen(
     val scale by haRepo.scaleDataFlow.collectAsState()
     val lights by haRepo.lightsFlow.collectAsState()
     val fryer by haRepo.airFryerDataFlow.collectAsState()
+    val cooker by haRepo.inductionCookerDataFlow.collectAsState()
     val router by haRepo.routerDataFlow.collectAsState()
     val pc by haRepo.pcDataFlow.collectAsState()
     val user by ShuzukoApplication.instance.preferencesManager.currentUserFlow.collectAsState()
@@ -100,6 +107,7 @@ fun DashboardScreen(
     var isSyncing by remember { mutableStateOf(false) }
     var selectedLightId by remember { mutableStateOf<String?>(null) }
     var showFryer by remember { mutableStateOf(false) }
+    var showCooker by remember { mutableStateOf(false) }
     var showPc by remember { mutableStateOf(false) }
 
     val textPrimary = MaterialTheme.colorScheme.onBackground
@@ -164,11 +172,19 @@ fun DashboardScreen(
                 )
             }
 
-            // ---- Đang hoạt động (nồi chiên đang chạy chương trình) ----
+            // ---- Đang hoạt động (nồi chiên / bếp từ đang chạy) ----
             val f = fryer
-            if (f != null && f.isFound && f.isAvailable && f.isActive) {
+            val c = cooker
+            val fryerActive = f != null && f.isFound && f.isAvailable && f.isActive
+            val cookerActive = c != null && c.isFound && c.isAvailable && c.isActive
+            if (fryerActive || cookerActive) {
                 item(span = { GridItemSpan(2) }) { SectionTitle("Đang hoạt động", textPrimary) }
-                item(span = { GridItemSpan(2) }) { ActiveFryerCard(f) { showFryer = true } }
+                if (fryerActive) {
+                    item(span = { GridItemSpan(2) }) { ActiveFryerCard(f!!) { showFryer = true } }
+                }
+                if (cookerActive) {
+                    item(span = { GridItemSpan(2) }) { ActiveCookerCard(c!!) { showCooker = true } }
+                }
             }
 
             // ---- Đèn ----
@@ -214,10 +230,17 @@ fun DashboardScreen(
                 }
             }
 
-            // ---- Nhà bếp (nồi chiên lúc rảnh) ----
-            if (f != null && f.isFound && !(f.isAvailable && f.isActive)) {
+            // ---- Nhà bếp (nồi chiên & bếp từ lúc rảnh) ----
+            val fryerIdle = f != null && f.isFound && !fryerActive
+            val cookerIdle = c != null && c.isFound && !cookerActive
+            if (fryerIdle || cookerIdle) {
                 item(span = { GridItemSpan(2) }) { SectionTitle("Nhà bếp", textPrimary) }
-                item(span = { GridItemSpan(2) }) { IdleFryerCard(f) { showFryer = true } }
+                if (fryerIdle) {
+                    item(span = { GridItemSpan(2) }) { IdleFryerCard(f!!) { showFryer = true } }
+                }
+                if (cookerIdle) {
+                    item(span = { GridItemSpan(2) }) { IdleCookerCard(c!!) { showCooker = true } }
+                }
             }
 
             // chừa chỗ cho thanh điều hướng nổi
@@ -246,6 +269,11 @@ fun DashboardScreen(
     val currentFryer = fryer
     if (showFryer && currentFryer != null) {
         AirFryerSheet(fryer = currentFryer, onDismiss = { showFryer = false })
+    }
+
+    val currentCooker = cooker
+    if (showCooker && currentCooker != null) {
+        InductionCookerSheet(cooker = currentCooker, onDismiss = { showCooker = false })
     }
 }
 
@@ -371,6 +399,74 @@ private fun IdleFryerCard(fryer: AirFryerData, onClick: () -> Unit) {
                 modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(EnergyAmber).padding(horizontal = 18.dp, vertical = 8.dp)
             )
         }
+    }
+}
+
+@Composable
+private fun ActiveCookerCard(cooker: InductionCookerData, onClick: () -> Unit) {
+    val accent = cookerStatusColor(cooker)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(accent.copy(alpha = 0.12f))
+            .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(22.dp))
+            .clickable(onClick = onClick)
+            .padding(18.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(44.dp).clip(CircleShape).background(accent.copy(alpha = 0.2f)),
+                contentAlignment = Alignment.Center
+            ) { Icon(Icons.Rounded.LocalFireDepartment, contentDescription = null, tint = accent, modifier = Modifier.size(24.dp)) }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(cooker.name, color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(cooker.statusLabel, color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = accent)
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(cookerPrimaryText(cooker), color = MaterialTheme.colorScheme.onBackground, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+        Spacer(Modifier.height(4.dp))
+        Text(cookerQuickStats(cooker), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+        if (!cooker.isTempMode && cooker.isCooking) {
+            val level = (cooker.actualPowerLevel ?: cooker.targetPowerLevel ?: 0).coerceIn(0, 99)
+            Spacer(Modifier.height(10.dp))
+            LinearProgressIndicator(
+                progress = { (level / 99f).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                color = accent,
+                trackColor = accent.copy(alpha = 0.18f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun IdleCookerCard(cooker: InductionCookerData, onClick: () -> Unit) {
+    val accent = cookerStatusColor(cooker)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.size(44.dp).clip(CircleShape).background(accent.copy(alpha = 0.15f)),
+            contentAlignment = Alignment.Center
+        ) { Icon(Icons.Rounded.LocalFireDepartment, contentDescription = null, tint = accent, modifier = Modifier.size(24.dp)) }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(cooker.name, color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(cooker.statusLabel, color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(cookerQuickStats(cooker), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1)
+        }
+        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

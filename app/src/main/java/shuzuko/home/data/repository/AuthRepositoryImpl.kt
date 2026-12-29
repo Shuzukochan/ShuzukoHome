@@ -5,6 +5,7 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.PhoneAuthCredential
 import com.google.firebase.auth.PhoneAuthOptions
 import com.google.firebase.auth.PhoneAuthProvider
@@ -294,5 +295,61 @@ class AuthRepositoryImpl(
         } catch (_: Exception) {}
         preferencesManager.clearUser()
         preferencesManager.clearHaConfig()
+    }
+
+    override suspend fun deleteAccount(): Result<Unit> {
+        val fbUser = firebaseAuth.currentUser
+            ?: return Result.failure(IllegalStateException("Bạn chưa đăng nhập"))
+        val uid = fbUser.uid
+        val docRef = firestore.collection("users").document(uid)
+
+        // Sao lưu tạm tài liệu Firestore để khôi phục nếu Firebase Auth yêu cầu đăng nhập lại gần đây
+        val backupData: Map<String, Any>? = try {
+            withTimeoutOrNull(5000L) {
+                docRef.get().await().data
+            }
+        } catch (_: Exception) {
+            null
+        }
+
+        // 1. Xoá dữ liệu cloud trên Firestore trước khi mất phiên đăng nhập (Security Rules yêu cầu request.auth)
+        try {
+            val deletedCloud = withTimeoutOrNull(6000L) {
+                docRef.delete().await()
+                true
+            } ?: false
+            if (!deletedCloud) {
+                return Result.failure(IllegalStateException("Hết thời gian kết nối máy chủ. Vui lòng thử lại"))
+            }
+        } catch (e: Exception) {
+            return Result.failure(
+                IllegalStateException("Không xoá được dữ liệu trên cloud: ${e.localizedMessage ?: "Lỗi mạng"}")
+            )
+        }
+
+        // 2. Xoá vĩnh viễn tài khoản trên Firebase Authentication
+        return try {
+            fbUser.delete().await()
+            preferencesManager.clearUser()
+            preferencesManager.clearHaConfig()
+            Result.success(Unit)
+        } catch (_: FirebaseAuthRecentLoginRequiredException) {
+            // Khôi phục lại tài liệu Firestore nếu cần xác thực lại để không mất cấu hình trước khi đăng nhập lại
+            if (backupData != null) {
+                try {
+                    withTimeoutOrNull(4000L) { docRef.set(backupData).await() }
+                } catch (_: Exception) {}
+            }
+            Result.failure(
+                IllegalStateException("Vì lý do bảo mật, vui lòng đăng xuất và đăng nhập lại bằng OTP rồi thực hiện xoá tài khoản.")
+            )
+        } catch (e: Exception) {
+            if (backupData != null) {
+                try {
+                    withTimeoutOrNull(4000L) { docRef.set(backupData).await() }
+                } catch (_: Exception) {}
+            }
+            Result.failure(IllegalStateException(e.localizedMessage ?: "Không thể xoá tài khoản. Vui lòng thử lại"))
+        }
     }
 }

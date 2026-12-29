@@ -15,4 +15,5 @@ interface AuthRepository {
     suspend fun updateUserName(name: String): Result<User>
     suspend fun connectHomeAssistant(serverUrl: String, accessToken: String): Result<HomeAssistantConfig>
     suspend fun signOut()
+    suspend fun deleteAccount(): Result<Unit>
 }

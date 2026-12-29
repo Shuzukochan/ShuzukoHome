@@ -5,6 +5,7 @@ import shuzuko.home.domain.model.AirFryerData
 import shuzuko.home.domain.model.DailyEnergyRecord
 import shuzuko.home.domain.model.HaEntity
 import shuzuko.home.domain.model.HomeAssistantConfig
+import shuzuko.home.domain.model.InductionCookerData
 import shuzuko.home.domain.model.MijiaScaleData
 import shuzuko.home.domain.model.PcData
 import shuzuko.home.domain.model.PcMediaCommand
@@ -20,6 +21,7 @@ interface HomeAssistantRepository {
     val lightsFlow: StateFlow<List<SmartLight>>
     val scaleDataFlow: StateFlow<MijiaScaleData?>
     val airFryerDataFlow: StateFlow<AirFryerData?>
+    val inductionCookerDataFlow: StateFlow<InductionCookerData?>
     val routerDataFlow: StateFlow<RouterData?>
     val pcDataFlow: StateFlow<PcData?>
 
@@ -49,6 +51,8 @@ interface HomeAssistantRepository {
         tempC: Int? = null,
         minutes: Int? = null
     ): Result<Boolean>
+    /** Gửi lệnh dừng nấu tới bếp từ (button.*_dung_nau). */
+    suspend fun stopInductionCooker(): Result<Boolean>
     /** Bật máy (Wake on LAN) hoặc gửi lệnh nguồn qua System Bridge: ngủ, khởi động lại, tắt máy, khoá... */
     suspend fun pcPower(action: PcPowerAction): Result<Boolean>
     suspend fun pcMedia(command: PcMediaCommand): Result<Boolean>

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Key
@@ -72,6 +73,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -104,9 +106,28 @@ fun SettingsScreen(
     onLogout: () -> Unit
 ) {
     val haRepo = ShuzukoApplication.instance.homeAssistantRepository
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    val appVersionName = remember(context) {
+        try {
+            val info = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(
+                    context.packageName,
+                    android.content.pm.PackageManager.PackageInfoFlags.of(0)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(context.packageName, 0)
+            }
+            info.versionName ?: "1.0.0"
+        } catch (_: Exception) {
+            "1.0.0"
+        }
+    }
+
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
     var showHaConfigDialog by remember { mutableStateOf(false) }
     var showDisconnectHaDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
@@ -315,6 +336,57 @@ fun SettingsScreen(
                         }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable { showDeleteAccountDialog = true }
+                        .border(1.dp, ErrorRed.copy(alpha = 0.25f), RoundedCornerShape(20.dp)),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = surfaceColor)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(CircleShape)
+                                    .background(ErrorRed.copy(alpha = 0.10f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteForever,
+                                    contentDescription = "Xóa tài khoản vĩnh viễn",
+                                    tint = ErrorRed,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column {
+                                Text(
+                                    text = "Xóa tài khoản vĩnh viễn",
+                                    color = ErrorRed,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Xóa tài khoản và toàn bộ dữ liệu đồng bộ trên cloud",
+                                    color = textSecondary,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             // Footer app info
@@ -325,7 +397,7 @@ fun SettingsScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "Shuzuko Home • Phiên bản 1.0.0",
+                        text = "Shuzuko Home • Phiên bản $appVersionName",
                         color = textSecondary.copy(alpha = 0.7f),
                         fontSize = 12.sp
                     )
@@ -418,6 +490,20 @@ fun SettingsScreen(
         RenameUserDialog(
             currentName = user?.displayName.orEmpty(),
             onDismiss = { showRenameDialog = false }
+        )
+    }
+
+    if (showDeleteAccountDialog) {
+        DeleteAccountDialog(
+            surfaceColor = surfaceColor,
+            textPrimary = textPrimary,
+            textSecondary = textSecondary,
+            onDismiss = { showDeleteAccountDialog = false },
+            onDeleted = {
+                showDeleteAccountDialog = false
+                haRepo.stopRealtimeStream()
+                onLogout()
+            }
         )
     }
 
@@ -1749,5 +1835,84 @@ private fun RenameUserDialog(currentName: String, onDismiss: () -> Unit) {
             ) { Text(if (saving) "Đang lưu…" else "Lưu", fontWeight = FontWeight.Bold) }
         },
         dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text("Huỷ") } }
+    )
+}
+
+/** Xoá vĩnh viễn tài khoản Firebase Auth, tài liệu users/{uid} trên Firestore và dữ liệu cục bộ trên máy. */
+@Composable
+private fun DeleteAccountDialog(
+    surfaceColor: Color,
+    textPrimary: Color,
+    textSecondary: Color,
+    onDismiss: () -> Unit,
+    onDeleted: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var deleting by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = { if (!deleting) onDismiss() },
+        title = {
+            Text(
+                text = "Xóa tài khoản vĩnh viễn?",
+                fontWeight = FontWeight.Bold,
+                color = ErrorRed
+            )
+        },
+        text = {
+            Column {
+                Text(
+                    text = "Hành động này không thể hoàn tác. Tài khoản đăng nhập, cấu hình Home Assistant đồng bộ trên cloud, cài đặt giá điện, thông báo và dữ liệu trên thiết bị này sẽ bị xóa vĩnh viễn.",
+                    color = textSecondary,
+                    fontSize = 13.5.sp,
+                    lineHeight = 19.sp
+                )
+                error?.let {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = it,
+                        color = ErrorRed,
+                        fontSize = 12.5.sp,
+                        lineHeight = 17.sp
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !deleting,
+                onClick = {
+                    scope.launch {
+                        deleting = true
+                        error = null
+                        val result = ShuzukoApplication.instance.authRepository.deleteAccount()
+                        deleting = false
+                        if (result.isSuccess) {
+                            onDeleted()
+                        } else {
+                            error = result.exceptionOrNull()?.message ?: "Không thể xóa tài khoản. Vui lòng thử lại."
+                        }
+                    }
+                }
+            ) {
+                if (deleting) {
+                    CircularProgressIndicator(
+                        color = ErrorRed,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(16.dp)
+                    )
+                } else {
+                    Text("Xóa vĩnh viễn", color = ErrorRed, fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !deleting, onClick = onDismiss) {
+                Text("Hủy", color = textPrimary)
+            }
+        },
+        containerColor = surfaceColor,
+        shape = RoundedCornerShape(20.dp)
     )
 }

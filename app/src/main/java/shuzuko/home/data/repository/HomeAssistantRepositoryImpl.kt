@@ -27,6 +27,7 @@ import shuzuko.home.domain.model.AirFryerData
 import shuzuko.home.domain.model.DailyEnergyRecord
 import shuzuko.home.domain.model.HaEntity
 import shuzuko.home.domain.model.HomeAssistantConfig
+import shuzuko.home.domain.model.InductionCookerData
 import shuzuko.home.domain.model.MijiaScaleData
 import shuzuko.home.domain.model.PcData
 import shuzuko.home.domain.model.PcMediaCommand
@@ -139,6 +140,12 @@ class HomeAssistantRepositoryImpl(
     /** Làm nóng xong mà không rút rổ, nồi tự huỷ sau khoảng 60s; dưới ngưỡng này coi là người dùng rút rổ. */
     private val PREHEAT_AUTO_CANCEL_THRESHOLD_MS = 45_000L
     override val airFryerDataFlow: StateFlow<AirFryerData?> = _airFryerDataFlow.asStateFlow()
+
+    // Bếp từ thông minh qua MQTT (vd Xiaomi Mijia ZCL01M: sensor.bep_tu_zcl01m_*)
+    private val _inductionCookerDataFlow = MutableStateFlow<InductionCookerData?>(null)
+    override val inductionCookerDataFlow: StateFlow<InductionCookerData?> = _inductionCookerDataFlow.asStateFlow()
+    private val cookerStates = java.util.concurrent.ConcurrentHashMap<String, JSONObject>()
+    @Volatile private var cookerPrefix: String? = null
 
     // Router Wi-Fi
     private val _routerDataFlow = MutableStateFlow<RouterData?>(null)
@@ -280,6 +287,9 @@ class HomeAssistantRepositoryImpl(
         preferencesManager.clearHaConfig()
         _configFlow.value = null
         _powerMeterDataFlow.value = null
+        _inductionCookerDataFlow.value = null
+        cookerPrefix = null
+        cookerStates.clear()
         _pcDataFlow.value = null
         pcPrefix = null
         pcDeviceId = null
@@ -361,6 +371,9 @@ class HomeAssistantRepositoryImpl(
                     // 4. Phân tích Nồi chiên không dầu Mi Smart Air Fryer
                     val fryerData = parseAirFryerFromJson(jsonArray)
                     _airFryerDataFlow.value = fryerData
+
+                    // 4b. Phân tích Bếp từ thông minh (MQTT, vd ZCL01M)
+                    _inductionCookerDataFlow.value = parseInductionCookerFromJson(jsonArray)
 
                     // 5. Phân tích Router Wi-Fi
                     val routerData = parseRouterFromJson(jsonArray)
@@ -2140,6 +2153,92 @@ class HomeAssistantRepositoryImpl(
         return true
     }
 
+    // ---------------- Bếp từ (MQTT, vd ZCL01M) ----------------
+
+    /**
+     * Bếp từ MQTT (vd Xiaomi Mijia ZCL01M): tìm thực thể `sensor.<prefix>_trang_thai` đi kèm
+     * `binary_sensor.<prefix>_dang_nau` hoặc `button.<prefix>_dung_nau`, rồi gom mọi thực thể cùng tiền tố.
+     */
+    private fun parseInductionCookerFromJson(jsonArray: JSONArray): InductionCookerData? {
+        val allIds = HashSet<String>(jsonArray.length())
+        for (i in 0 until jsonArray.length()) {
+            val eid = jsonArray.optJSONObject(i)?.optString("entity_id", "").orEmpty()
+            if (eid.isNotBlank()) allIds.add(eid)
+        }
+        val prefix = allIds.firstNotNullOfOrNull { eid ->
+            if (eid.startsWith("sensor.") && eid.endsWith("_trang_thai")) {
+                val p = eid.removePrefix("sensor.").removeSuffix("_trang_thai")
+                if (allIds.contains("binary_sensor.${p}_dang_nau") || allIds.contains("button.${p}_dung_nau")) p else null
+            } else null
+        } ?: return null
+
+        cookerPrefix = prefix
+        cookerStates.clear()
+        for (i in 0 until jsonArray.length()) {
+            val e = jsonArray.optJSONObject(i) ?: continue
+            val eid = e.optString("entity_id", "")
+            val obj = eid.substringAfter(".")
+            if (obj.startsWith(prefix + "_") || obj == prefix) cookerStates[eid] = e
+        }
+        return buildInductionCooker(prefix)
+    }
+
+    private fun buildInductionCooker(p: String): InductionCookerData {
+        fun st(eid: String): JSONObject? = cookerStates[eid]
+        fun rawState(eid: String): String? = st(eid)?.optString("state")
+            ?.takeIf { it.isNotBlank() && !it.equals("unavailable", true) && !it.equals("unknown", true) }
+        fun intVal(eid: String): Int? = rawState(eid)?.toDoubleOrNull()?.let { Math.round(it).toInt() }
+        fun boolVal(eid: String): Boolean? = when (rawState(eid)?.lowercase()) {
+            "on", "true" -> true
+            "off", "false" -> false
+            else -> null
+        }
+
+        val statusEid = "sensor.${p}_trang_thai"
+        val statusObj = st(statusEid)
+        val statusRaw = statusObj?.optString("state").orEmpty()
+        val available = statusObj != null && !statusRaw.equals("unavailable", true)
+        val friendlyName = statusObj?.optJSONObject("attributes")?.optString("friendly_name").orEmpty()
+            .removeSuffix(" Trạng thái").trim().ifBlank { "Bếp từ" }
+        val faultRaw = rawState("sensor.${p}_loi")
+
+        return InductionCookerData(
+            isFound = true,
+            isAvailable = available,
+            name = friendlyName,
+            state = rawState(statusEid),
+            isHeating = boolVal("binary_sensor.${p}_dang_nau") == true,
+            hasPan = boolVal("binary_sensor.${p}_co_noi"),
+            mode = rawState("sensor.${p}_che_do"),
+            targetPowerLevel = intVal("sensor.${p}_muc_lua_dat"),
+            actualPowerLevel = intVal("sensor.${p}_muc_lua_thuc"),
+            targetTempC = intVal("sensor.${p}_nhiet_do_dat"),
+            panTempC = intVal("sensor.${p}_nhiet_do_day_noi"),
+            igbtTempC = intVal("sensor.${p}_nhiet_do_igbt"),
+            voltageV = intVal("sensor.${p}_dien_ap"),
+            timerLeftSeconds = intVal("sensor.${p}_hen_gio_con_lai"),
+            fault = faultRaw?.takeIf { !it.equals("NONE", true) },
+            loadFeedback = intVal("sensor.${p}_phan_hoi_tai_r21"),
+            stopButtonId = if (cookerStates.containsKey("button.${p}_dung_nau")) "button.${p}_dung_nau" else null
+        )
+    }
+
+    override suspend fun stopInductionCooker(): Result<Boolean> = withContext(Dispatchers.IO) {
+        val stopId = _inductionCookerDataFlow.value?.stopButtonId
+            ?: return@withContext Result.failure(IllegalStateException("Không tìm thấy nút dừng bếp từ trên Home Assistant"))
+        pressButton(stopId)
+    }
+
+    /** Cập nhật realtime một thực thể của bếp từ; trả true nếu thuộc bếp từ. */
+    private fun handleInductionCookerRealtime(entityId: String, newState: JSONObject): Boolean {
+        val p = cookerPrefix ?: return false
+        val obj = entityId.substringAfter(".")
+        if (!obj.startsWith(p + "_") && obj != p) return false
+        cookerStates[entityId] = newState
+        _inductionCookerDataFlow.value = buildInductionCooker(p)
+        return true
+    }
+
     // ---------------- Máy tính ----------------
 
     private fun parsePcFromJson(jsonArray: JSONArray): PcData? {
@@ -3409,6 +3508,9 @@ class HomeAssistantRepositoryImpl(
 
         // Nồi chiên: cập nhật riêng (thời gian còn lại, trạng thái nấu...) rồi thôi
         if (handleFryerRealtime(newState.optString("entity_id", ""), newState)) return
+
+        // Bếp từ: cập nhật realtime trạng thái nấu, mức lửa, nhiệt độ đáy nồi/IGBT, lỗi...
+        if (handleInductionCookerRealtime(newState.optString("entity_id", ""), newState)) return
 
         // Máy tính: thông số System Bridge, ping, Wake on LAN
         if (handlePcRealtime(entityId, newState)) return
