@@ -77,6 +77,8 @@ class HomeAssistantRepositoryImpl(
 
     private val _configFlow = MutableStateFlow<HomeAssistantConfig?>(null)
     override val configFlow: StateFlow<HomeAssistantConfig?> = _configFlow.asStateFlow()
+    override val isDemoModeFlow: StateFlow<Boolean> = preferencesManager.demoModeFlow
+    private val isDemoMode: Boolean get() = preferencesManager.demoModeFlow.value
 
     // Khởi tạo ngay từ bộ nhớ đệm (Cache-first) để hiển thị tức thì (0ms latency) khi vừa mở app
     private val _powerMeterDataFlow = MutableStateFlow<PowerMeterData?>(preferencesManager.loadCachedPowerMeterData())
@@ -175,10 +177,14 @@ class HomeAssistantRepositoryImpl(
     init {
         _configFlow.value = preferencesManager.haConfigFlow.value
         preferencesManager.clearLegacyDeviceCache()
+        if (isDemoMode && _configFlow.value?.isConnected != true) {
+            loadDemoData()
+        }
         repoScope.launch {
             preferencesManager.haConfigFlow.collectLatest { cfg ->
                 _configFlow.value = cfg
                 if (cfg?.isConnected == true) {
+                    if (isDemoMode) preferencesManager.setDemoMode(false)
                     try {
                         syncAll()
                     } catch (_: Exception) {}
@@ -272,6 +278,7 @@ class HomeAssistantRepositoryImpl(
         }
 
     override suspend fun saveConfig(config: HomeAssistantConfig) {
+        if (isDemoMode) preferencesManager.setDemoMode(false)
         preferencesManager.saveHaConfig(config)
         _configFlow.value = config
         cloudStore?.saveHaConfig(config)
@@ -282,6 +289,7 @@ class HomeAssistantRepositoryImpl(
 
     override suspend fun disconnect() {
         stopRealtimeStream()
+        if (isDemoMode) preferencesManager.setDemoMode(false)
         // Người dùng chủ động ngắt kết nối → xoá luôn bản lưu trên cloud để không tự khôi phục lại
         cloudStore?.clearHaConfig()
         preferencesManager.clearHaConfig()
@@ -295,9 +303,43 @@ class HomeAssistantRepositoryImpl(
         pcDeviceId = null
     }
 
+    override fun enableDemoMode() {
+        stopRealtimeStream()
+        preferencesManager.setDemoMode(true)
+        loadDemoData()
+    }
+
+    override fun exitDemoMode() {
+        preferencesManager.setDemoMode(false)
+        _powerMeterDataFlow.value = preferencesManager.loadCachedPowerMeterData()
+        _dailyEnergyHistoryFlow.value = preferencesManager.loadCachedDailyEnergyHistory()
+        _lightsFlow.value = preferencesManager.loadCachedLights()
+        _scaleDataFlow.value = null
+        _airFryerDataFlow.value = null
+        _inductionCookerDataFlow.value = null
+        _routerDataFlow.value = null
+        _pcDataFlow.value = null
+    }
+
+    private fun loadDemoData() {
+        val pricing = preferencesManager.electricPricingFlow.value
+        _powerMeterDataFlow.value = DemoDataProvider.powerMeter(pricing)
+        _dailyEnergyHistoryFlow.value = DemoDataProvider.dailyEnergyHistory(pricing, days = 7)
+        _lightsFlow.value = DemoDataProvider.lights()
+        _scaleDataFlow.value = DemoDataProvider.scaleData()
+        _airFryerDataFlow.value = DemoDataProvider.airFryer()
+        _inductionCookerDataFlow.value = DemoDataProvider.inductionCooker()
+        _routerDataFlow.value = DemoDataProvider.routerData()
+        _pcDataFlow.value = DemoDataProvider.pcData()
+    }
+
     override suspend fun syncAll(): Result<Boolean> = syncAll(force = false)
 
     suspend fun syncAll(force: Boolean = false): Result<Boolean> = withContext(Dispatchers.IO) {
+        if (isDemoMode) {
+            if (_powerMeterDataFlow.value == null) loadDemoData()
+            return@withContext Result.success(true)
+        }
         val config = _configFlow.value ?: preferencesManager.haConfigFlow.value
         if (config == null || !config.isConnected || config.serverUrl.isBlank() || config.accessToken.isBlank()) {
             return@withContext Result.failure(IllegalStateException("Chưa cấu hình kết nối Home Assistant"))
@@ -1050,6 +1092,36 @@ class HomeAssistantRepositoryImpl(
     }
 
     override suspend fun toggleSwitch(entityId: String, turnOn: Boolean): Result<Boolean> = withContext(Dispatchers.IO) {
+        if (isDemoMode) {
+            val currentP = _powerMeterDataFlow.value
+            if (currentP != null) {
+                val updated = when (entityId) {
+                    currentP.switchEntityId -> currentP.copy(isSwitchOn = turnOn, powerWatts = if (turnOn) 428.0 else 0.0)
+                    currentP.childLockEntityId -> currentP.copy(isChildLockOn = turnOn)
+                    currentP.leakageProtEntityId -> currentP.copy(isLeakageProtOn = turnOn)
+                    currentP.leakageTripProtEntityId -> currentP.copy(isLeakageTripProtOn = turnOn)
+                    currentP.buzzerEntityId -> currentP.copy(isBuzzerOn = turnOn)
+                    currentP.displayEntityId -> currentP.copy(isDisplayOn = turnOn)
+                    currentP.overcurrentProtEntityId -> currentP.copy(isOvercurrentProtOn = turnOn)
+                    currentP.overvoltageProtEntityId -> currentP.copy(isOvervoltageProtOn = turnOn)
+                    currentP.undervoltageProtEntityId -> currentP.copy(isUndervoltageProtOn = turnOn)
+                    currentP.tempProtEntityId -> currentP.copy(isTempProtOn = turnOn)
+                    currentP.powerProtEntityId -> currentP.copy(isPowerProtOn = turnOn)
+                    else -> currentP
+                }
+                _powerMeterDataFlow.value = updated
+            }
+            val r = _routerDataFlow.value
+            if (r != null) {
+                _routerDataFlow.value = when (entityId) {
+                    r.wifi24EntityId -> r.copy(wifi24On = turnOn)
+                    r.wifi5EntityId -> r.copy(wifi5On = turnOn)
+                    r.ledEntityId -> r.copy(ledOn = turnOn)
+                    else -> r
+                }
+            }
+            return@withContext Result.success(true)
+        }
         val config = _configFlow.value ?: preferencesManager.haConfigFlow.value
         if (config == null || !config.isConnected) {
             return@withContext Result.failure(IllegalStateException("Chưa kết nối Home Assistant"))
@@ -1117,6 +1189,15 @@ class HomeAssistantRepositoryImpl(
     }
 
     override suspend fun triggerBreakerSelfTest(entityId: String?): Result<Boolean> = withContext(Dispatchers.IO) {
+        if (isDemoMode) {
+            val nowStr = SimpleDateFormat("HH:mm:ss dd/MM", Locale.getDefault()).format(Date())
+            _powerMeterDataFlow.value = _powerMeterDataFlow.value?.copy(isSelfTesting = true, lastSelfTestTime = nowStr)
+            repoScope.launch {
+                delay(1800L)
+                _powerMeterDataFlow.value = _powerMeterDataFlow.value?.copy(isSelfTesting = false)
+            }
+            return@withContext Result.success(true)
+        }
         val config = _configFlow.value ?: preferencesManager.haConfigFlow.value
         if (config == null || !config.isConnected) {
             return@withContext Result.failure(IllegalStateException("Chưa kết nối Home Assistant"))
@@ -1185,6 +1266,7 @@ class HomeAssistantRepositoryImpl(
     }
 
     override suspend fun pressButton(entityId: String): Result<Boolean> = withContext(Dispatchers.IO) {
+        if (isDemoMode) return@withContext Result.success(true)
         val config = _configFlow.value ?: preferencesManager.haConfigFlow.value
         if (config == null || !config.isConnected) {
             return@withContext Result.failure(IllegalStateException("Chưa kết nối Home Assistant"))
@@ -2065,6 +2147,19 @@ class HomeAssistantRepositoryImpl(
         tempC: Int?,
         minutes: Int?
     ): Result<Boolean> = withContext(Dispatchers.IO) {
+        if (isDemoMode) {
+            val f = _airFryerDataFlow.value ?: DemoDataProvider.airFryer()
+            val t = tempC ?: f.targetTempC ?: 180
+            val m = minutes ?: f.targetMinutes ?: 15
+            _airFryerDataFlow.value = when (command) {
+                shuzuko.home.domain.model.FryerCommand.START -> f.copy(status = 4, targetTempC = t, targetMinutes = m, leftMinutes = m, preheatStartedAtMs = null, preheatDoneAtMs = null)
+                shuzuko.home.domain.model.FryerCommand.PREHEAT -> f.copy(status = 5, targetTempC = t, targetMinutes = m, preheatStartedAtMs = System.currentTimeMillis())
+                shuzuko.home.domain.model.FryerCommand.PAUSE -> f.copy(status = 2)
+                shuzuko.home.domain.model.FryerCommand.RESUME -> f.copy(status = 4)
+                shuzuko.home.domain.model.FryerCommand.CANCEL -> f.copy(status = 1, leftMinutes = m, preheatStartedAtMs = null, preheatDoneAtMs = null, awaitingFoodAfterPreheat = false)
+            }
+            return@withContext Result.success(true)
+        }
         val fryer = _airFryerDataFlow.value
         val p = fryerPrefix
         if (fryer == null || p == null) return@withContext Result.failure(IllegalStateException("Không tìm thấy nồi chiên trên Home Assistant"))
@@ -2224,6 +2319,17 @@ class HomeAssistantRepositoryImpl(
     }
 
     override suspend fun stopInductionCooker(): Result<Boolean> = withContext(Dispatchers.IO) {
+        if (isDemoMode) {
+            val c = _inductionCookerDataFlow.value ?: DemoDataProvider.inductionCooker()
+            _inductionCookerDataFlow.value = c.copy(
+                state = "IDLE",
+                isHeating = false,
+                targetPowerLevel = 0,
+                actualPowerLevel = 0,
+                timerLeftSeconds = 0
+            )
+            return@withContext Result.success(true)
+        }
         val stopId = _inductionCookerDataFlow.value?.stopButtonId
             ?: return@withContext Result.failure(IllegalStateException("Không tìm thấy nút dừng bếp từ trên Home Assistant"))
         pressButton(stopId)
@@ -2293,6 +2399,16 @@ class HomeAssistantRepositoryImpl(
     }
 
     override suspend fun pcPower(action: PcPowerAction): Result<Boolean> = withContext(Dispatchers.IO) {
+        if (isDemoMode) {
+            val pc = _pcDataFlow.value ?: DemoDataProvider.pcData()
+            _pcDataFlow.value = when (action) {
+                PcPowerAction.WAKE -> pc.copy(pingOnline = true, bridgeConnected = true, pendingAction = null)
+                PcPowerAction.SHUTDOWN, PcPowerAction.SLEEP, PcPowerAction.HIBERNATE ->
+                    pc.copy(pingOnline = false, bridgeConnected = false, pendingAction = null)
+                else -> pc.copy(pendingAction = null)
+            }
+            return@withContext Result.success(true)
+        }
         val pc = _pcDataFlow.value
             ?: return@withContext Result.failure(IllegalStateException("Chưa tìm thấy máy tính trên Home Assistant"))
         val result = if (action == PcPowerAction.WAKE) {
@@ -2318,6 +2434,27 @@ class HomeAssistantRepositoryImpl(
     }
 
     override suspend fun pcMedia(command: PcMediaCommand): Result<Boolean> = withContext(Dispatchers.IO) {
+        if (isDemoMode) {
+            val pc = _pcDataFlow.value ?: return@withContext Result.success(true)
+            val tracks = listOf(
+                "Lo-fi Coding Beats" to "Shuzuko Playlist",
+                "Midnight Rain" to "Ambient Study",
+                "Tokyo Night Drive" to "Synthwave Radio"
+            )
+            val idx = tracks.indexOfFirst { it.first == pc.mediaTitle }.coerceAtLeast(0)
+            _pcDataFlow.value = when (command) {
+                PcMediaCommand.PLAY_PAUSE -> pc.copy(mediaState = if (pc.mediaState == "playing") "paused" else "playing")
+                PcMediaCommand.NEXT -> {
+                    val (t, a) = tracks[(idx + 1) % tracks.size]
+                    pc.copy(mediaTitle = t, mediaArtist = a, mediaState = "playing")
+                }
+                PcMediaCommand.PREVIOUS -> {
+                    val (t, a) = tracks[(idx - 1 + tracks.size) % tracks.size]
+                    pc.copy(mediaTitle = t, mediaArtist = a, mediaState = "playing")
+                }
+            }
+            return@withContext Result.success(true)
+        }
         val id = _pcDataFlow.value?.mediaEntityId
             ?: return@withContext Result.failure(IllegalStateException("Máy tính không có trình phát media"))
         callHaService("media_player", command.service, JSONObject().put("entity_id", id))
@@ -2747,7 +2884,7 @@ class HomeAssistantRepositoryImpl(
 
     override suspend fun updateElectricityPricing(config: shuzuko.home.domain.model.ElectricityPricingConfig) = withContext(Dispatchers.IO) {
         preferencesManager.saveElectricPricingConfig(config)
-        cloudStore?.savePricing(config)
+        if (!isDemoMode) cloudStore?.savePricing(config)
 
         // 1. Cập nhật lại chi phí trên dữ liệu công tơ điện hiện tại
         val currentP = _powerMeterDataFlow.value
@@ -2759,7 +2896,7 @@ class HomeAssistantRepositoryImpl(
                 todayCostVnd = updatedTodayCost
             )
             _powerMeterDataFlow.value = updatedData
-            preferencesManager.saveCachedPowerMeterData(updatedData)
+            if (!isDemoMode) preferencesManager.saveCachedPowerMeterData(updatedData)
         }
 
         // 2. Cập nhật lại chi phí trên lịch sử ngày
@@ -2767,11 +2904,16 @@ class HomeAssistantRepositoryImpl(
         if (currentHistory.isNotEmpty()) {
             val updatedHistory = withTierCosts(currentHistory)
             _dailyEnergyHistoryFlow.value = updatedHistory
-            preferencesManager.saveCachedDailyEnergyHistory(updatedHistory)
+            if (!isDemoMode) preferencesManager.saveCachedDailyEnergyHistory(updatedHistory)
         }
     }
 
     override suspend fun fetchDailyEnergyHistory(days: Int): Result<List<DailyEnergyRecord>> = withContext(Dispatchers.IO) {
+        if (isDemoMode) {
+            val demo = DemoDataProvider.dailyEnergyHistory(preferencesManager.electricPricingFlow.value, days)
+            _dailyEnergyHistoryFlow.value = demo
+            return@withContext Result.success(demo)
+        }
         val config = _configFlow.value ?: preferencesManager.haConfigFlow.value
         if (config == null || !config.isConnected) {
             return@withContext Result.success(_dailyEnergyHistoryFlow.value)
@@ -3383,6 +3525,7 @@ class HomeAssistantRepositoryImpl(
     }
 
     override fun startRealtimeStream() {
+        if (isDemoMode) return
         isRealtimeActive = true
         connectWebSocket()
     }

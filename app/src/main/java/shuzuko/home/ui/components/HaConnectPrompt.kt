@@ -24,10 +24,12 @@ import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MonitorWeight
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -52,6 +54,7 @@ import shuzuko.home.ui.theme.SuccessGreen
 fun HaConnectPrompt(
     title: String,
     onConnect: () -> Unit,
+    onTryDemo: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val textPrimary = MaterialTheme.colorScheme.onBackground
@@ -128,7 +131,7 @@ fun HaConnectPrompt(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             FeatureRow(Icons.Rounded.Bolt, EnergyAmber, "Điện năng", "Công suất, điện năng tiêu thụ và aptomat thông minh", textPrimary, textSecondary)
-            FeatureRow(Icons.Rounded.Devices, CyanNeon, "Thiết bị", "Đèn, nồi chiên, router Wi-Fi", textPrimary, textSecondary)
+            FeatureRow(Icons.Rounded.Devices, CyanNeon, "Thiết bị", "Đèn, nồi chiên, bếp từ, máy tính, router", textPrimary, textSecondary)
             FeatureRow(Icons.Rounded.MonitorWeight, SuccessGreen, "Sức khỏe", "Chỉ số cân thông minh Mijia", textPrimary, textSecondary)
         }
 
@@ -147,9 +150,25 @@ fun HaConnectPrompt(
             Text("Kết nối ngay", fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
 
+        if (onTryDemo != null) {
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = onTryDemo,
+                border = androidx.compose.foundation.BorderStroke(1.dp, ElectricBlue.copy(alpha = 0.7f)),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = ElectricBlue, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Trải nghiệm chế độ dùng thử (Demo)", color = ElectricBlue, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
         Spacer(modifier = Modifier.height(12.dp))
         Text(
-            text = "Cấu hình được lưu theo tài khoản, tự khôi phục khi bạn đăng nhập trên máy khác.",
+            text = "Chưa có Home Assistant? Bấm chế độ dùng thử để khám phá đầy đủ giao diện với dữ liệu mẫu.",
             color = textSecondary,
             fontSize = 12.sp,
             textAlign = TextAlign.Center,

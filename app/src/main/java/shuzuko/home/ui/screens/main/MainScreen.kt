@@ -88,8 +88,10 @@ fun MainScreen(
     val user by authRepo.getCurrentUser().collectAsState(initial = null)
     // Đọc trực tiếp StateFlow để có giá trị ngay khung hình đầu (tránh nháy màn hình "chưa kết nối")
     val haConfig by prefs.haConfigFlow.collectAsState()
+    val isDemoMode by haRepo.isDemoModeFlow.collectAsState()
     val themeMode by prefs.themeModeFlow.collectAsState()
     val isHaConnected = haConfig?.let { it.isConnected && it.serverUrl.isNotBlank() } == true
+    val hasActiveDashboard = isHaConnected || isDemoMode
 
     var selectedTab by remember { mutableStateOf(MainTab.DASHBOARD) }
     var openHaConfigOnSettings by remember { mutableStateOf(false) }
@@ -144,20 +146,22 @@ fun MainScreen(
             label = "tab_crossfade",
             modifier = Modifier.fillMaxSize()
         ) { tab ->
-            if (tab != MainTab.SETTINGS && !isHaConnected) {
+            if (tab != MainTab.SETTINGS && !hasActiveDashboard) {
                 HaConnectPrompt(
                     title = when (tab) {
                         MainTab.HEALTH -> "Sức Khỏe"
                         MainTab.ENERGY -> "Quản Lý Điện Năng"
                         else -> "Nhà Của Tôi"
                     },
-                    onConnect = goConnectHa
+                    onConnect = goConnectHa,
+                    onTryDemo = { haRepo.enableDemoMode() }
                 )
             } else when (tab) {
                 MainTab.DASHBOARD -> DashboardScreen(
                     onOpenEnergy = { selectedTab = MainTab.ENERGY },
                     onOpenHealth = { selectedTab = MainTab.HEALTH },
-                    onOpenNetwork = { showNetwork = true }
+                    onOpenNetwork = { showNetwork = true },
+                    onConnectHa = goConnectHa
                 )
                 MainTab.ENERGY -> HomeScreen(
                     onNavigateToSettings = { selectedTab = MainTab.SETTINGS },

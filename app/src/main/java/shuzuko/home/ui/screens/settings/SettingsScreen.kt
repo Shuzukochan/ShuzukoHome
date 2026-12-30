@@ -143,6 +143,7 @@ fun SettingsScreen(
     }
 
     val electricPricingConfig by ShuzukoApplication.instance.preferencesManager.electricPricingFlow.collectAsState()
+    val isDemoMode by haRepo.isDemoModeFlow.collectAsState()
 
     val bgColor = MaterialTheme.colorScheme.background
     val surfaceColor = MaterialTheme.colorScheme.surfaceVariant
@@ -201,12 +202,19 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
                 HomeAssistantInfoCard(
                     haConfig = haConfig,
+                    isDemoMode = isDemoMode,
                     surfaceColor = surfaceColor,
                     borderColor = borderColor,
                     textPrimary = textPrimary,
                     textSecondary = textSecondary,
                     onConfigureClick = { showHaConfigDialog = true },
-                    onDisconnectClick = { showDisconnectHaDialog = true }
+                    onDisconnectClick = {
+                        if (isDemoMode && haConfig?.isConnected != true) {
+                            haRepo.exitDemoMode()
+                        } else {
+                            showDisconnectHaDialog = true
+                        }
+                    }
                 )
             }
 
@@ -703,6 +711,7 @@ private fun UserProfileCard(
 @Composable
 private fun HomeAssistantInfoCard(
     haConfig: HomeAssistantConfig?,
+    isDemoMode: Boolean = false,
     surfaceColor: Color,
     borderColor: Color,
     textPrimary: Color,
@@ -711,15 +720,24 @@ private fun HomeAssistantInfoCard(
     onDisconnectClick: () -> Unit
 ) {
     val isConnected = haConfig != null && haConfig.isConnected && haConfig.serverUrl.isNotBlank()
-    val serverUrl = haConfig?.serverUrl ?: "Chưa thiết lập URL"
+    val serverUrl = when {
+        isConnected -> haConfig?.serverUrl ?: ""
+        isDemoMode -> "Đang dùng dữ liệu mẫu cục bộ"
+        else -> "Chưa thiết lập URL"
+    }
     val serverVersion = haConfig?.serverVersion?.ifBlank { "Home Assistant Core" } ?: "Chưa có thông tin"
+    val statusColor = when {
+        isConnected -> SuccessGreen
+        isDemoMode -> ElectricBlue
+        else -> EnergyAmber
+    }
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .border(
                 1.dp,
-                if (isConnected) SuccessGreen.copy(alpha = 0.4f) else EnergyAmber.copy(alpha = 0.4f),
+                statusColor.copy(alpha = 0.4f),
                 RoundedCornerShape(22.dp)
             ),
         shape = RoundedCornerShape(22.dp),
@@ -740,16 +758,13 @@ private fun HomeAssistantInfoCard(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(CircleShape)
-                            .background(
-                                if (isConnected) SuccessGreen.copy(alpha = 0.15f)
-                                else EnergyAmber.copy(alpha = 0.15f)
-                            ),
+                            .background(statusColor.copy(alpha = 0.15f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = if (isConnected) Icons.Rounded.Link else Icons.Rounded.LinkOff,
+                            imageVector = if (isConnected || isDemoMode) Icons.Rounded.Link else Icons.Rounded.LinkOff,
                             contentDescription = null,
-                            tint = if (isConnected) SuccessGreen else EnergyAmber,
+                            tint = statusColor,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -761,8 +776,12 @@ private fun HomeAssistantInfoCard(
                             fontSize = 12.sp
                         )
                         Text(
-                            text = if (isConnected) "Đang hoạt động" else "Chưa kết nối",
-                            color = if (isConnected) SuccessGreen else EnergyAmber,
+                            text = when {
+                                isConnected -> "Đang hoạt động"
+                                isDemoMode -> "Chế độ dùng thử (Demo)"
+                                else -> "Chưa kết nối"
+                            },
+                            color = statusColor,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -773,21 +792,22 @@ private fun HomeAssistantInfoCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .background(
-                            if (isConnected) SuccessGreen.copy(alpha = 0.12f)
-                            else EnergyAmber.copy(alpha = 0.12f)
-                        )
+                        .background(statusColor.copy(alpha = 0.12f))
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Box(
                         modifier = Modifier
                             .size(6.dp)
-                            .background(if (isConnected) SuccessGreen else EnergyAmber, CircleShape)
+                            .background(statusColor, CircleShape)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (isConnected) "Online" else "Offline",
-                        color = if (isConnected) SuccessGreen else EnergyAmber,
+                        text = when {
+                            isConnected -> "Online"
+                            isDemoMode -> "Demo"
+                            else -> "Offline"
+                        },
+                        color = statusColor,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -846,7 +866,7 @@ private fun HomeAssistantInfoCard(
                     )
                 }
 
-                if (isConnected) {
+                if (isConnected || isDemoMode) {
                     OutlinedButton(
                         onClick = onDisconnectClick,
                         shape = RoundedCornerShape(14.dp),
@@ -854,13 +874,13 @@ private fun HomeAssistantInfoCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.LinkOff,
-                            contentDescription = "Ngắt",
+                            contentDescription = if (isDemoMode && !isConnected) "Thoát Demo" else "Ngắt",
                             tint = ErrorRed,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Ngắt",
+                            text = if (isDemoMode && !isConnected) "Thoát" else "Ngắt",
                             color = ErrorRed,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold

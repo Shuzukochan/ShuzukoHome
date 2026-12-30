@@ -35,6 +35,14 @@ class PreferencesManager(context: Context) {
     private val _electricPricingFlow = MutableStateFlow(loadElectricPricingConfig())
     val electricPricingFlow: StateFlow<ElectricityPricingConfig> = _electricPricingFlow.asStateFlow()
 
+    private val _demoModeFlow = MutableStateFlow(prefs.getBoolean(KEY_DEMO_MODE, false))
+    val demoModeFlow: StateFlow<Boolean> = _demoModeFlow.asStateFlow()
+
+    fun setDemoMode(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_DEMO_MODE, enabled).apply()
+        _demoModeFlow.value = enabled
+    }
+
     init {
         // Dọn dẹp sạch sẽ các key lưu tạm số điện và sức khỏe (đảm bảo không lưu dữ liệu trên bộ nhớ máy)
         prefs.edit().apply {
@@ -144,9 +152,11 @@ class PreferencesManager(context: Context) {
             remove(KEY_UID)
             remove(KEY_PHONE)
             remove(KEY_NAME)
+            putBoolean(KEY_DEMO_MODE, false)
             apply()
         }
         _currentUserFlow.value = null
+        _demoModeFlow.value = false
     }
 
     fun saveHaConfig(config: HomeAssistantConfig) {
@@ -467,6 +477,7 @@ class PreferencesManager(context: Context) {
         private const val KEY_THEME_MODE = "app_theme_mode"
         private const val KEY_ELECTRIC_PRICING_MODE = "electric_pricing_mode"
         private const val KEY_ELECTRIC_FIXED_PRICE = "electric_fixed_price"
+        private const val KEY_DEMO_MODE = "demo_mode_enabled"
     }
 }
 

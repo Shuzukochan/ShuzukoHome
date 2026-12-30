@@ -16,6 +16,7 @@ import shuzuko.home.domain.model.SmartLight
 
 interface HomeAssistantRepository {
     val configFlow: StateFlow<HomeAssistantConfig?>
+    val isDemoModeFlow: StateFlow<Boolean>
     val powerMeterDataFlow: StateFlow<PowerMeterData?>
     val dailyEnergyHistoryFlow: StateFlow<List<DailyEnergyRecord>>
     val lightsFlow: StateFlow<List<SmartLight>>
@@ -28,6 +29,8 @@ interface HomeAssistantRepository {
     suspend fun testConnection(serverUrl: String, accessToken: String): Result<HomeAssistantConfig>
     suspend fun saveConfig(config: HomeAssistantConfig)
     suspend fun disconnect()
+    fun enableDemoMode()
+    fun exitDemoMode()
     suspend fun syncAll(): Result<Boolean>
     suspend fun fetchPowerMeterData(): Result<PowerMeterData>
     suspend fun fetchDailyEnergyHistory(days: Int = 7): Result<List<DailyEnergyRecord>>

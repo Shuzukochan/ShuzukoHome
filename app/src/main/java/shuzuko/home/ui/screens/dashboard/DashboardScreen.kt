@@ -90,11 +90,13 @@ import java.util.Locale
 fun DashboardScreen(
     onOpenEnergy: () -> Unit,
     onOpenHealth: () -> Unit,
-    onOpenNetwork: () -> Unit
+    onOpenNetwork: () -> Unit,
+    onConnectHa: () -> Unit = {}
 ) {
     val haRepo = ShuzukoApplication.instance.homeAssistantRepository
     val scope = rememberCoroutineScope()
 
+    val isDemoMode by haRepo.isDemoModeFlow.collectAsState()
     val power by haRepo.powerMeterDataFlow.collectAsState()
     val scale by haRepo.scaleDataFlow.collectAsState()
     val lights by haRepo.lightsFlow.collectAsState()
@@ -142,6 +144,36 @@ fun DashboardScreen(
                             isSyncing = false
                         }
                     })
+                }
+            }
+
+            if (isDemoMode) {
+                item(span = { GridItemSpan(2) }) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(ElectricBlue.copy(alpha = 0.12f))
+                            .border(1.dp, ElectricBlue.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Chế độ dùng thử (Dữ liệu mẫu)", color = ElectricBlue, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text("Mọi nút bấm đều hoạt động mô phỏng cục bộ", color = textSecondary, fontSize = 11.5.sp)
+                        }
+                        Text(
+                            "Kết nối HA",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(ElectricBlue)
+                                .clickable(onClick = onConnectHa)
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
                 }
             }
 
